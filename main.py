@@ -12,6 +12,11 @@ import json
 import math
 import os
 import sys
+
+# Prevent OpenBLAS multi-thread arena allocation failures when Star Citizen uses most system RAM.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
 import threading
 import time
 import urllib.error
@@ -19,7 +24,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.1.2"
 APP_TITLE = "VerseCopilot // mobiGlas AI 副驾"
 
 
@@ -55,8 +60,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "tts": {
         "engine": "edge_tts",
         "voice_name": "zh-CN-XiaoyiNeural",
+        "voice_fx": "titan_v2",
         "voice_rate": 190,
         "voice_volume": 0.9,
+        "sfx_enabled": True,
+        "sfx_volume": 0.7,
         "offline_engine": "sapi5",
         "mute": False,
     },
@@ -382,6 +390,10 @@ class VerseCopilotAPI:
             "backend_source": self.backend_source,
             "config_path": str(self.config_path),
             "app_root": str(self.root),
+            "soft_v2": (
+                (self.root / "SoftVoice" / "SoftVoice.exe").is_file()
+                or (self.root / "personal" / "SoftVoice" / "SoftVoice.exe").is_file()
+            ),
         }
 
     def get_config(self) -> dict[str, Any]:
@@ -409,6 +421,10 @@ class VerseCopilotAPI:
 
     def test_tts(self, text: str = "VerseCopilot 语音副驾系统自检正常。") -> dict[str, Any]:
         return self.bridge.test_tts(text=text)
+
+    def test_sfx(self, cue: str = "gpws") -> dict[str, Any]:
+        fn = getattr(self.bridge, "test_sfx", None)
+        return fn(cue) if callable(fn) else {"ok": False, "message": "当前模拟模式不支持音效试听。"}
 
     def test_deepseek(
         self,

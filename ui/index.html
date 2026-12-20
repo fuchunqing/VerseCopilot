@@ -15,7 +15,7 @@
       <div class="mg-brand">
         <div class="mg-hex" aria-hidden="true">VC</div>
         <div>
-          <div class="mg-title">VERSECOPILOT <span class="mg-ver" id="app-version">v0.1.0</span></div>
+          <div class="mg-title">VERSECOPILOT <span class="mg-ver" id="app-version">v0.1.2</span></div>
           <div class="mg-subtitle">STAR CITIZEN 5.0 // MOBIGLAS AI 语音副驾</div>
         </div>
       </div>
@@ -122,16 +122,16 @@
               </div>
               <div class="mg-mini-stats">
                 <div class="mini-stat">
-                  <span class="stat-label">生命值</span>
-                  <span class="stat-val" id="val-health">100%</span>
+                  <span class="stat-label">核心体温</span>
+                  <span class="stat-val" id="val-btemp">37.0°C</span>
                 </div>
                 <div class="mini-stat">
-                  <span class="stat-label">氧气</span>
-                  <span class="stat-val" id="val-oxygen">100%</span>
+                  <span class="stat-label">饥饿度</span>
+                  <span class="stat-val" id="val-hunger">--</span>
                 </div>
                 <div class="mini-stat">
-                  <span class="stat-label">心率</span>
-                  <span class="stat-val" id="val-hr">72 BPM</span>
+                  <span class="stat-label">水分</span>
+                  <span class="stat-val" id="val-thirst">--</span>
                 </div>
                 <div class="mini-stat">
                   <span class="stat-label">过载 G 力</span>
@@ -166,6 +166,40 @@
                 <div class="qt-row"><span>室外环境</span><strong id="val-env">--</strong></div>
                 <div class="qt-row"><span>瞄准目的地</span><strong id="val-qt-dest" class="qt-dest">未锁定</strong></div>
                 <div class="qt-row"><span>量子状态</span><strong id="val-qt-detail">OFF</strong></div>
+                <div class="qt-row" style="align-items:center;">
+                  <span>量子引擎</span>
+                  <select id="cfg-qt-drive" class="mg-select" style="width:auto;max-width:190px;padding:1px 6px;font-size:11px;" title="选择已改装的量子引擎以估算跃迁耗时与油耗">
+                    <option value="auto">自动（按飞船默认/实测）</option>
+                    <optgroup label="S1 小型飞船">
+                      <option value="atlas">Atlas (S1 均衡推荐)</option>
+                      <option value="foxfire">FoxFire (S1 最快)</option>
+                      <option value="vk-00">VK-00 (S1 军用A)</option>
+                      <option value="lightfire">LightFire (S1 远航省油)</option>
+                      <option value="spectre">Spectre (S1 隐身A)</option>
+                      <option value="voyage">Voyage (S1 民用B)</option>
+                      <option value="beacon">Beacon (S1 军用B)</option>
+                      <option value="expedition">Expedition (S1 民用C)</option>
+                      <option value="goliath">Goliath (S1 工业A)</option>
+                    </optgroup>
+                    <optgroup label="S2 中型飞船">
+                      <option value="hemera">Hemera (S2 全能推荐)</option>
+                      <option value="sunfire">SunFire (S2 最快)</option>
+                      <option value="xl-1">XL-1 (S2 军用A)</option>
+                      <option value="sparkfire">SparkFire (S2 远航省油)</option>
+                      <option value="crossfield">Crossfield (S2 军用B)</option>
+                      <option value="yeager">Yeager (S2 民用B)</option>
+                      <option value="spicule">Spicule (S2 隐身A)</option>
+                      <option value="bolon">Bolon (S2 工业A)</option>
+                    </optgroup>
+                    <optgroup label="S3 大型飞船">
+                      <option value="erebos">Erebos (S3 最快)</option>
+                      <option value="agni">Agni (S3 远航省油)</option>
+                      <option value="ts-2">TS-2 (S3 军用A)</option>
+                      <option value="pontes">Pontes (S3 民用A)</option>
+                      <option value="kama">Kama (S3 工业A)</option>
+                    </optgroup>
+                  </select>
+                </div>
                 <div class="qt-row"><span>系统性能</span><strong id="val-perf">--</strong></div>
               </div>
             </div>
@@ -361,9 +395,22 @@
                 <select id="cfg-tts-voice" class="mg-select">
                   <option value="edge_tts|zh-CN-XiaoyiNeural">晓伊 · 自然女声（大肥鱼同款 / 推荐）</option>
                   <option value="edge_tts|zh-CN-XiaoxiaoNeural">晓晓 · 明亮女声（大肥鱼同款）</option>
+                  <option value="edge_tts|zh-CN-YunyangNeural">云扬 · 儒雅播音男声</option>
                   <option value="edge_tts|zh-CN-YunxiNeural">云希 · 沉稳男声</option>
                   <option value="edge_tts|zh-CN-YunjianNeural">云健 · 指挥官男声</option>
                   <option value="sapi5|sapi5">Windows 本地离线（仅断网保底）</option>
+                </select>
+              </label>
+
+              <label class="mg-field" style="margin-top:10px;">
+                <span>电影舰载 AI 音效滤镜（免费内置，给任意音色铺一层电影音效）</span>
+                <select id="cfg-tts-fx" class="mg-select">
+                  <option value="titan_v2">钛核 V2 · 冷静舰载 AI 音效</option>
+                  <option value="moss">MOSS 风格 · 冷峻空间站 AI</option>
+                  <option value="jarvis">贾维斯风格 · 战甲全息管家 AI</option>
+                  <option value="friday">星期五风格 · 战术头盔女声 AI</option>
+                  <option value="radio">战术无线电 · 空管通讯对讲质感</option>
+                  <option value="none">关闭滤镜 · 纯净原声</option>
                 </select>
               </label>
 
@@ -389,6 +436,24 @@
               <div class="mg-btn-bar" style="margin-top:8px;">
                 <button class="mg-btn mg-btn-amber" id="btn-test-tts" type="button">试听当前音色</button>
                 <span class="mg-inline-status" id="tts-test-status"></span>
+              </div>
+
+              <div style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(0,229,255,0.16);">
+                <div class="slider-head" style="margin-bottom:6px;">
+                  <span>近地警报 &amp; 着陆音效（CC0 开源，可放 sounds/gpws.wav 与 touchdown.wav 替换）</span>
+                </div>
+                <label class="mg-switch">
+                  <input type="checkbox" id="cfg-sfx-enabled" />
+                  <span>启用近地/撞地警报与安全着陆提示音（不与游戏原声冲突）</span>
+                </label>
+                <div class="mg-slider-item" style="margin-top:6px;">
+                  <div class="slider-head"><span>音效音量</span><strong id="lbl-sfx-vol">70%</strong></div>
+                  <input type="range" id="cfg-sfx-vol" min="0" max="100" step="5" />
+                </div>
+                <div class="mg-btn-bar" style="margin-top:8px;gap:8px;">
+                  <button class="mg-btn mg-btn-danger mg-btn-sm" type="button" data-sfx="gpws">试听近地警报</button>
+                  <button class="mg-btn mg-btn-primary mg-btn-sm" type="button" data-sfx="touchdown">试听安全着陆</button>
+                </div>
               </div>
             </div>
           </div>

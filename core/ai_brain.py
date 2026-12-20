@@ -220,20 +220,43 @@ def _survival_report(state):
         return "遥测未连接，暂时无法读取体征数据。"
     v = state.get("vitals") or {}
     parts = []
-    if v.get("health_pct") is not None:
-        parts.append(f"生命值{int(round(v['health_pct']))}%")
-    if v.get("oxygen_pct") is not None:
-        parts.append(f"血氧{int(round(v['oxygen_pct']))}%")
-    if v.get("hunger_pct") is not None:
-        parts.append(f"饥饿度{int(round(v['hunger_pct']))}%")
-    if v.get("thirst_pct") is not None:
-        parts.append(f"水分{int(round(v['thirst_pct']))}%")
+    def _fmt_eta_min(sec):
+        if sec is None or sec <= 0:
+            return ""
+        mins = max(1, int(round(sec / 60.0)))
+        if mins >= 60:
+            h, m = divmod(mins, 60)
+            return f"（预计还能坚持约{h}小时{m}分钟）" if m else f"（预计还能坚持约{h}小时）"
+        return f"（预计还能坚持约{mins}分钟）"
+
     if v.get("body_temp_c") is not None:
         parts.append(f"核心体温{v['body_temp_c']:.1f}度")
+    if v.get("hunger_pct") is not None:
+        parts.append(f"饥饿度{int(round(v['hunger_pct']))}%{_fmt_eta_min(v.get('hunger_eta_s'))}")
+    if v.get("thirst_pct") is not None:
+        parts.append(f"水分{int(round(v['thirst_pct']))}%{_fmt_eta_min(v.get('thirst_eta_s'))}")
     intox = v.get("intoxication_level")
     if intox is not None and int(intox) > 0:
         parts.append(f"药物中毒{int(intox)}级")
-    return ("，".join(parts) + "。") if parts else "当前未读取到角色体征数据。"
+    return ("，".join(parts) + "。") if parts else "当前未读取到角色体温与饮食数据。"
+
+
+def _debrief_report(state):
+    db = state.get("debrief")
+    if not isinstance(db, dict):
+        return "当前尚未记录实机飞行黑匣子数据。"
+    mins, secs = divmod(int(db.get("duration_s") or 0), 60)
+    dur = f"{mins}分{secs}秒" if mins else f"{secs}秒"
+    parts = [f"本次航程总耗时{dur}"]
+    if db.get("max_speed_mps"):
+        parts.append(f"最高空速{int(round(db['max_speed_mps']))}米每秒")
+    if db.get("peak_g"):
+        parts.append(f"峰值过载{db['peak_g']:.1f}G")
+    if db.get("min_shield_pct") is not None:
+        parts.append(f"护盾最低降至{int(round(db['min_shield_pct']))}%")
+    if db.get("earned_uec"):
+        parts.append(f"累计入账{int(db['earned_uec']):,}信用点")
+    return "，".join(parts) + "。"
 
 
 def _ship_systems_report(state):
@@ -435,10 +458,30 @@ class AIBrain:
                 r"任务|简报|合约|赏金|目标是什么|什么目标|余额|多少钱|信用点|犯罪等级|通缉", text, re.I):
             return reply(True, _contract_report(state))
         if not command and re.search(
+                r"刹停|刹车距离|制动距离|减速距离", text, re.I):
+            bd = state.get("braking_distance_m")
+            alt_now = state.get("altitude_m")
+            if bd is not None:
+                alt_txt = f"，当前离地高度{int(round(alt_now))}米" if alt_now is not None else ""
+                return reply(True, f"按当前空速与重力估算，完全刹停约需{int(round(bd))}米{alt_txt}。")
+            return reply(True, "当前处于静止或着陆状态，无需计算刹停距离。")
+        if not command and re.search(
                 r"航向|罗盘|方向|朝向|海拔|加力|boost|heading", text, re.I):
             return reply(True, _nav_report(state))
         if not command and re.search(
-                r"饥饿|饿不饿|口渴|渴不渴|水分|体温|中毒|吃喝|饮食", text, re.I):
+                r"续航|还能飞多久|油够不够", text, re.I):
+            eta_s = (state.get("fuel") or {}).get("h2_eta_s")
+            h2 = (state.get("fuel") or {}).get("hydrogen_pct")
+            if eta_s is not None:
+                m, s_rem = divmod(int(round(eta_s)), 60)
+                t_str = f"{m}分{s_rem}秒" if m else f"{s_rem}秒"
+                return reply(True, f"当前氢燃料剩余{int(round(h2 or 0))}%，按当前耗油速率预计还能飞行{t_str}。")
+            return reply(True, f"当前氢燃料剩余{int(round(h2))}%，暂未检测到明显持续耗油。" if h2 is not None else "当前未读取到氢燃料数据。")
+        if not command and re.search(
+                r"总结|战报|黑匣子|这趟飞行|飞行统计", text, re.I):
+            return reply(True, _debrief_report(state))
+        if not command and re.search(
+                r"饥饿|饿不饿|口渴|渴不渴|水分|体温|中毒|吃喝|饮食|还能坚持多久|撑多久", text, re.I):
             return reply(True, _survival_report(state))
         if not command and re.search(
                 r"武器状态|武器编组|几门武器|万向节|舱门状态|门关了|门锁|飞控状态|维生|重力发生器", text, re.I):

@@ -10,6 +10,7 @@
   "tts": {
     "engine": "edge_tts",
     "voice_name": "zh-CN-XiaoyiNeural",
+    "voice_fx": "titan_v2",
     "voice_rate": 190,
     "voice_volume": 0.9,
     "offline_engine": "sapi5",

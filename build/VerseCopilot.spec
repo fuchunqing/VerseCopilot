@@ -29,6 +29,7 @@ hiddenimports = [
 binaries = []
 datas = [
     (str(ROOT / "ui"), "ui"),
+    (str(ROOT / "sounds"), "sounds"),
 ]
 
 for pkg in ("core", "proto"):

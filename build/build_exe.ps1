@@ -1,6 +1,6 @@
-param(
+﻿param(
     [switch]$InstallDeps,
-    [string]$Version = "0.1.0"
+    [string]$Version = "0.1.2"
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,34 +41,34 @@ try {
 
     Write-Host "[3/4] Generating sanitized public release in $ReleaseDir..." -ForegroundColor Cyan
     $SrcCfg = Join-Path $Root "config.json"
-    $OutCfg = Join-Path $ReleaseDir "config.json"
-    if (Test-Path $SrcCfg) {
-        $cfg = Get-Content $SrcCfg -Raw -Encoding UTF8 | ConvertFrom-Json
-        # Never leak personal credentials or local mic selections into public release
-        $cfg.passphrase = ""
-        $cfg.deepseek_api_key = ""
-        if ($cfg.controls -and ($cfg.controls.PSObject.Properties.Name -contains "mic_device")) {
-            $cfg.controls.mic_device = $null
-        }
-        $jsonText = $cfg | ConvertTo-Json -Depth 10
-        [System.IO.File]::WriteAllText($OutCfg, $jsonText, (New-Object System.Text.UTF8Encoding($false)))
-    }
+    $Template = Join-Path $Root "config.example.json"
+    $cfg = Get-Content -LiteralPath $Template -Raw -Encoding UTF8 | ConvertFrom-Json
+    $cfg.passphrase = ""
+    $cfg.deepseek_api_key = ""
+    $cfg.controls.mic_device = $null
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $Stage = Join-Path $Root ("build\_work\public-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path "$Stage\docs\donate" -Force | Out-Null
+    [IO.File]::WriteAllText("$Stage\config.json", ($cfg | ConvertTo-Json -Depth 20), $utf8)
     $ChangelogSrc = Join-Path $Root "CHANGELOG.md"
-    if (Test-Path $ChangelogSrc) {
-        Copy-Item -Force $ChangelogSrc (Join-Path $ReleaseDir "CHANGELOG.md")
-    }
-    $UsageSrc = Join-Path $Root "USAGE.md"
-    if (Test-Path $UsageSrc) {
-        Copy-Item -Force $UsageSrc (Join-Path $ReleaseDir "USAGE.md")
-    }
-    $GuideSrc = Join-Path $PSScriptRoot "README_RELEASE.txt"
-    if (Test-Path $GuideSrc) {
-        Copy-Item -Force $GuideSrc (Join-Path $ReleaseDir "README_FIRST.txt")
-    }
-
+    $Notice = "更新公告_v$Version.md"
+    $Notes = Get-Content -LiteralPath "$Root\docs\RELEASE_v$Version.md" -Raw -Encoding UTF8
+    $Notes = $Notes.Replace("https://raw.githubusercontent.com/fuchunqing/VerseCopilot/v$Version/docs/donate/", "docs/donate/")
+    [IO.File]::WriteAllText("$Stage\$Notice", $Notes, $utf8)
+    Copy-Item -LiteralPath "$ReleaseDir\VerseCopilot.exe", $ChangelogSrc, "$Root\LICENSE" -Destination $Stage
+    Copy-Item -LiteralPath "$PSScriptRoot\README_RELEASE.txt" -Destination "$Stage\README_FIRST.txt"
+    Copy-Item -LiteralPath "$Root\sounds\LICENSE-AUDIO.txt" -Destination $Stage
+    Copy-Item -LiteralPath "$Root\docs\donate\wechat.png", "$Root\docs\donate\alipay.png" -Destination "$Stage\docs\donate"
     $ZipPath = Join-Path $Root "releases\VerseCopilot-v$Version-win64.zip"
-    if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
-    Compress-Archive -Path "$ReleaseDir\*" -DestinationPath $ZipPath -CompressionLevel Optimal
+    $TempZip = "$Stage.zip"
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($Stage, $TempZip, [IO.Compression.CompressionLevel]::Optimal, $false, [Text.Encoding]::UTF8)
+    Get-ChildItem -LiteralPath $Stage -Force | Where-Object Name -ne "VerseCopilot.exe" | Copy-Item -Destination $ReleaseDir -Recurse -Force
+    Copy-Item -LiteralPath $TempZip -Destination $ZipPath -Force
+    Remove-Item -LiteralPath $TempZip -Force
+    if ((Split-Path $Stage -Parent) -eq "$Root\build\_work" -and (Split-Path $Stage -Leaf) -match '^public-[a-f0-9]{32}$') {
+        Remove-Item -LiteralPath $Stage -Recurse -Force
+    }
 
     Write-Host "[4/4] Syncing personal edition in $PersonalDir..." -ForegroundColor Cyan
     Copy-Item -Force (Join-Path $ReleaseDir "VerseCopilot.exe") (Join-Path $PersonalDir "VerseCopilot.exe")

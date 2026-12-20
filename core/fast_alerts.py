@@ -11,6 +11,7 @@ import re
 import sys
 import threading
 import time
+import wave
 
 
 def _float(value, default):
@@ -32,7 +33,7 @@ class FastAlerts:
     def __init__(self, thresholds=None):
         self.cfg = thresholds or {}
         self.cooldown = max(0, _float(self.cfg.get("cooldown_seconds"), 8))
-        heights = self.cfg.get("landing_callouts_m", [100, 50, 30, 20, 10, 5, 2])
+        heights = self.cfg.get("landing_callouts_m", [100, 50, 40, 30, 20, 10, 5, 2])
         self.heights = sorted({_float(h, 0) for h in heights if _float(h, 0) > 0})
         self._last = {}
         self._altitude = None
@@ -42,6 +43,12 @@ class FastAlerts:
         self._prev_ship_name = None
         self._prev_lights = set()
         self._prev_cm = {}
+        self._cm_settle_until = -math.inf
+        self._cm_prev_power = None
+        self._cm_prev_pilot = None
+        self._cm_prev_ship = ""
+        self._cm_zero_since = {}
+        self._weapon_brief_pending = False
         self._last_health_reported = None
         self._prev_master_mode = None
         self._prev_qt_state = None
@@ -50,6 +57,8 @@ class FastAlerts:
         self._qt_eta_announced = False
         self._qt_soon_announced = False
         self._qt_short_jump = False
+        self._qt_jump_start = None
+        self._ship_qt_burn = {}
         self._prev_gear = None
         self._prev_lights_on = None
         self._prev_nv = None
@@ -57,14 +66,32 @@ class FastAlerts:
         self._prev_engines = None
         self._prev_powerplants = None
         self._prev_landed = None
+        self._takeoff_at = -math.inf
         self._prev_hull_health = None
         self._hull_stage_reported = 100
         self._prev_h2 = None
         self._prev_qt_fuel = None
         self._last_damage_at = -math.inf
         self._high_g_since = None
+        self._gloc_strain = 0.0
+        self._last_g_at = None
+        self._sink_since = None
+        self._decel_warned = False
+        self._h2_window = []
+        self._hunger_window = []
+        self._thirst_window = []
+        self._shield_faces_prev = None
+        self._shield_faces_at = None
+        self._in_atmosphere = None
+        self._atmo_exit_soon_announced = False
+        self._qt_overtime_warned = False
+        self._gear_check_pending = True
         self._online_announced = False
         self._online_first_seen = None
+        self._prev_outdoor = None
+        self._leave_seat_pending_at = None
+        self._board_prev_pilot = None
+        self._last_outdoor_temp = None
         self._contract_seen = False
         self._prev_contract_key = None
         self._prev_contract_obj = ""
@@ -118,7 +145,9 @@ class FastAlerts:
             if armistice is True:
                 parts.append("处于安全区")
             if include_ship and snap.get("pilot") is True:
-                ship = (snap.get("ship_name") or "").strip()
+                raw_ship = (snap.get("ship_name") or "").strip()
+                # Game localized ship names often include "中文名\nEnglish Name"; speak only the first line.
+                ship = raw_ship.splitlines()[0].strip() if raw_ship else ""
                 if ship and ship not in ("未知", "Unknown", "N/A"):
                     parts.append(f"当前载具{ship}")
             env = snap.get("environment") or {}
@@ -126,9 +155,22 @@ class FastAlerts:
             grav = env.get("gravity_g")
             breathable = env.get("breathable")
             rad = env.get("radiation")
+            pres = env.get("pressure_atm")
+            in_cockpit = snap.get("pilot") is True
+            if in_cockpit:
+                env_prefix = "舱内"
+            else:
+                is_indoor = (
+                    breathable is True
+                    and (grav is None or 0.9 <= grav <= 1.1)
+                    and (temp is None or 15.0 <= temp <= 28.0)
+                    and (pres is None or 0.95 <= pres <= 1.05)
+                    and (rad is None or rad <= 0.1)
+                )
+                env_prefix = "室内" if is_indoor else "室外"
             if temp is not None:
                 t_int = int(round(temp))
-                parts.append(f"室外零下{abs(t_int)}度" if t_int < 0 else f"室外{t_int}度")
+                parts.append(f"{env_prefix}零下{abs(t_int)}度" if t_int < 0 else f"{env_prefix}{t_int}度")
             if grav is not None:
                 parts.append(f"重力{grav:g}G")
             if breathable is True:
@@ -146,8 +188,17 @@ class FastAlerts:
         elif snapshot.get("connected") is True and snapshot.get("mode") == "live" and not self._online_announced:
             if self._online_first_seen is None:
                 self._online_first_seen = now
+            env_now = snapshot.get("environment") or {}
+            # SC 5.0 often emits a ~0.5s default (21.0C, 1.0G, 1.0atm) frame right on connect/exit before real outdoor values arrive.
+            looks_like_default_env = (
+                snapshot.get("pilot") is not True
+                and env_now.get("temperature_c") == 21.0
+                and env_now.get("gravity_g") == 1.0
+                and env_now.get("pressure_atm") == 1.0
+            )
             env_parts = _env_parts(snapshot, include_ship=True)
-            if env_parts or (now - self._online_first_seen) >= 1.5:
+            waited = now - self._online_first_seen
+            if (env_parts and (not looks_like_default_env or waited >= 1.2)) or waited >= 1.5:
                 self._online_announced = True
                 if env_parts:
                     emit("SYSTEM_ONLINE", "副驾系统已上线，欢迎回来，指挥官，" + "，".join(env_parts) + "。", indicator=False)
@@ -212,17 +263,77 @@ class FastAlerts:
                     emit(f"ALT_{height:g}", f"高度{height:g}米。", indicator=False)
                     break
 
-        # GPWS Ground Proximity / Unstoppable Dive Warning (Pythagorean slant + stopping distance)
+        # Aviation EGPWS (Mode 1 Sink Rate / Pull Up, Mode 3 Don't Sink, Mode 4 Too Low Gear)
         if cfg.get("enable_landing_callouts", True) and snapshot.get("is_landed") is not True:
             risk = snapshot.get("impact_risk")
             tti = snapshot.get("tti_seconds")
+            vsi = snapshot.get("vertical_speed_mps")
+            v_down = (-vsi) if vsi is not None and vsi < 0 else 0.0
+            gear_down = snapshot.get("landing_gear_down") is True
             lead_s = _float(cfg.get("gpws_lead_seconds"), 4.0)
-            if risk == "pull_up" or (tti is not None and tti <= lead_s and (snapshot.get("vertical_speed_mps") or 0) <= -15.0):
-                self._last["PULL_UP"] = min(self._last.get("PULL_UP", -math.inf), now - max(0, self.cooldown - 2.5))
-                tti_txt = f"预计{max(1, int(round(tti)))}秒撞地！" if tti is not None else ""
-                emit("PULL_UP", f"警告，下降过快，立即拉起！{tti_txt}")
-            elif risk == "caution" or (tti is not None and tti <= lead_s + 2.5 and (snapshot.get("vertical_speed_mps") or 0) <= -15.0):
-                emit("SINK_RATE", "下降速率偏高，注意减速拉平。")
+
+            min_pull_v = 22.0 if gear_down else 18.0
+            min_caution_v = 32.0 if gear_down else 22.0
+            is_pull_cond = (
+                (risk == "pull_up" and (tti is None or tti <= lead_s + 0.5) and (vsi is None or v_down >= min_pull_v))
+                or (tti is not None and tti <= lead_s and v_down >= min_pull_v)
+            )
+            is_caution_cond = (
+                (not is_pull_cond)
+                and (
+                    (risk == "caution" and (tti is None or tti <= lead_s + 2.0) and (vsi is None or v_down >= min_caution_v))
+                    or (tti is not None and tti <= lead_s + 1.5 and v_down >= min_caution_v)
+                )
+            )
+            if is_pull_cond or is_caution_cond:
+                if self._sink_since is None:
+                    self._sink_since = now
+                sustained_dive = (now - self._sink_since) >= 0.6 or (tti is not None and tti <= 2.5)
+                if sustained_dive:
+                    if is_pull_cond:
+                        self._last["PULL_UP"] = min(self._last.get("PULL_UP", -math.inf), now - max(0, self.cooldown - 2.5))
+                        tti_txt = f"预计{max(1, int(round(tti)))}秒撞地！" if tti is not None else ""
+                        emit("PULL_UP", f"警告，下降过快，立即拉起！{tti_txt}")
+                    elif is_caution_cond:
+                        emit("SINK_RATE", "下降速率偏高，注意减速拉平。")
+            else:
+                self._sink_since = None
+
+            # Proactive Top-of-Descent / Braking-Distance deceleration advisory (SCM + NAV cruise; only skip during active QT warp)
+            spd_now = snapshot.get("speed_mps")
+            brake_d = snapshot.get("braking_distance_m")
+            in_qt_warp = snapshot.get("quantum_state") == "traveling"
+            if spd_now is not None and (spd_now < 50.0 or v_down < 3.0):
+                self._decel_warned = False
+            if (
+                not is_pull_cond
+                and not is_caution_cond
+                and not in_qt_warp
+                and not self._decel_warned
+                and alt is not None and alt > 120.0
+                and spd_now is not None and spd_now >= 80.0
+                and v_down >= 12.0
+                and brake_d is not None and alt <= brake_d * 2.2
+            ):
+                self._decel_warned = True
+                emit("APPROACH_DECEL", "当前空速偏高，已进入建议减速距离，请提前减速进近。", indicator=False)
+
+            # EGPWS Mode 3: Don't Sink! (losing altitude shortly after takeoff)
+            if (now - self._takeoff_at) <= 12.0 and alt is not None and 8.0 <= alt <= 200.0 and v_down >= 6.0:
+                emit("EGPWS_DONT_SINK", "警告，不要下沉！", indicator=False)
+
+            # EGPWS Mode 4: Too Low, Gear! (descending below 70m with landing gear still retracted)
+            if (
+                snapshot.get("mode") == "live"
+                and snapshot.get("landing_gear_down") is False
+                and alt is not None and 10.0 <= alt <= 70.0
+                and v_down >= 3.0
+                and not is_pull_cond
+            ):
+                emit("EGPWS_TOO_LOW_GEAR", "高度过低，请放下起落架！", indicator=False)
+        else:
+            self._sink_since = None
+            self._decel_warned = False
 
         if cfg.get("enable_shield_alerts", True):
             values = [v for v in snapshot.get("shields", {}).values() if v is not None]
@@ -284,6 +395,40 @@ class FastAlerts:
                 elif low(weakest, "shield_low_pct", 35):
                     emit("SHIELD_LOW", "护盾偏低。")
 
+                # Multi-face shield breach countdown & recommended safe side (only for multi-face ships)
+                sh_dict = snapshot.get("shields") or {}
+                valid_faces = {
+                    k: sh_dict.get(k) for k in ("front", "back", "left", "right")
+                    if sh_dict.get(k) is not None
+                }
+                is_multiface = len(valid_faces) >= 2 and (max(valid_faces.values()) - min(valid_faces.values()) >= 1.0)
+                if is_multiface and self._shield_faces_prev and self._shield_faces_at is not None:
+                    dt_s = now - self._shield_faces_at
+                    if dt_s >= 0.4:
+                        face_zh = {"front": "前盾", "back": "后盾", "left": "左舷护盾", "right": "右舷护盾"}
+                        side_zh = {"front": "前向", "back": "尾部", "left": "左舷", "right": "右舷"}
+                        worst_face, worst_ttl = None, 999.0
+                        for fk, cur_v in valid_faces.items():
+                            prev_v = self._shield_faces_prev.get(fk)
+                            if prev_v is not None and prev_v > cur_v and cur_v < 65.0:
+                                rate = (prev_v - cur_v) / dt_s
+                                if rate >= 4.0:
+                                    ttl_s = cur_v / rate
+                                    if 0.8 <= ttl_s <= 6.0 and ttl_s < worst_ttl:
+                                        worst_face, worst_ttl = fk, ttl_s
+                        if worst_face is not None:
+                            best_face = max(valid_faces, key=lambda k: valid_faces[k])
+                            sec_i = max(1, int(round(worst_ttl)))
+                            if best_face != worst_face and valid_faces[best_face] >= valid_faces[worst_face] + 25.0:
+                                emit("SHIELD_BREACH_ETA", f"{face_zh[worst_face]}预计{sec_i}秒击穿，建议转向{side_zh[best_face]}承伤！")
+                            else:
+                                emit("SHIELD_BREACH_ETA", f"{face_zh[worst_face]}预计{sec_i}秒击穿！")
+                        self._shield_faces_prev = dict(valid_faces)
+                        self._shield_faces_at = now
+                elif valid_faces and self._shield_faces_prev is None:
+                    self._shield_faces_prev = dict(valid_faces)
+                    self._shield_faces_at = now
+
         engines_off = snapshot.get("engines_powered") is False or snapshot.get("powerplants_on") is False
         manual_power_off = engines_off and not in_combat_damage
         if cfg.get("enable_fuel_alerts", True) and not engines_off:
@@ -301,6 +446,23 @@ class FastAlerts:
                 self._prev_qt_fuel = qt_f
             if low(h2, "hydrogen_fuel_low_pct", 25):
                 emit("HYDROGEN_LOW", "氢燃料不足。")
+            # Real-time hydrogen endurance prediction (dFuel/dt over a sliding 5-12s window)
+            if h2 is not None and snapshot.get("engines_powered") is True and snapshot.get("is_landed") is not True:
+                self._h2_window.append((now, h2))
+                self._h2_window = [(t0, v0) for t0, v0 in self._h2_window if now - t0 <= 12.0]
+                if len(self._h2_window) >= 2:
+                    t_old, v_old = self._h2_window[0]
+                    dt_h2 = now - t_old
+                    burn = v_old - h2
+                    if dt_h2 >= 5.0 and burn > 0.15:
+                        eta_s = h2 / (burn / dt_h2)
+                        fuel["h2_eta_s"] = round(eta_s, 1)
+                        if 10.0 <= eta_s <= 180.0:
+                            mins, secs = divmod(int(round(eta_s)), 60)
+                            t_str = f"{mins}分{secs}秒" if mins else f"{secs}秒"
+                            emit("HYDROGEN_ETA_LOW", f"按当前耗油速率，氢燃料预计还能飞行{t_str}。", indicator=False)
+            else:
+                self._h2_window.clear()
             if low(qt_f, "quantum_fuel_low_pct", 20):
                 emit("QUANTUM_LOW", "量子燃料不足。")
 
@@ -330,44 +492,86 @@ class FastAlerts:
             suit_mode = str(cfg.get("suit_mode") or "default").strip().lower()
             if suit_mode == "silent_g":
                 self._high_g_since = None
+                self._gloc_strain = 0.0
+                self._last_g_at = now
             else:
+                dt_g = max(0.0, min(1.0, now - self._last_g_at)) if self._last_g_at is not None else 0.0
+                self._last_g_at = now
                 is_neg = force is not None and force < 0
                 if suit_mode == "flight_suit":
-                    g_pre, g_high, hold_s = (5.0, 6.5, 2.0) if is_neg else (8.0, 10.5, 2.8)
+                    g_onset, g_rate, g_instant = (3.8, 0.24, 6.5) if is_neg else (6.5, 0.16, 10.5)
                 elif suit_mode == "combat_armor":
-                    g_pre, g_high, hold_s = (4.0, 5.5, 1.5) if is_neg else (6.5, 8.5, 2.0)
+                    g_onset, g_rate, g_instant = (3.0, 0.30, 5.5) if is_neg else (5.2, 0.22, 8.5)
                 else:
-                    if is_neg:
-                        g_pre, g_high, hold_s = 4.5, 6.0, 1.8
-                    else:
-                        g_pre = _float(cfg.get("g_force_prewarn"), 7.5)
-                        g_high = _float(cfg.get("g_force_high"), 9.5)
-                        hold_s = 2.4
-                if force is not None and abs(force) >= g_pre:
-                    if self._high_g_since is None:
-                        self._high_g_since = now
-                    sustained = (now - self._high_g_since) >= hold_s
-                    if abs(force) >= g_high or sustained:
+                    g_onset, g_rate, g_instant = (3.4, 0.27, 6.0) if is_neg else (6.0, 0.19, 9.5)
+                if force is not None and abs(force) >= g_onset:
+                    excess = abs(force) - g_onset + 0.5
+                    delta = excess * g_rate * dt_g
+                    self._gloc_strain = max(-1.2, min(1.2, self._gloc_strain + (-delta if is_neg else delta)))
+                    if abs(force) >= g_instant or abs(self._gloc_strain) >= 0.75:
                         if is_neg:
                             emit("G_FORCE_HIGH", "负过载警告，注意红视，立即松杆！")
                         else:
                             emit("G_FORCE_HIGH", "高过载警告，注意黑视，立即松杆！")
-                elif force is not None and abs(force) < g_pre - 0.5:
-                    self._high_g_since = None
+                else:
+                    rec = 0.38 * dt_g
+                    if self._gloc_strain > 0:
+                        self._gloc_strain = max(0.0, self._gloc_strain - rec)
+                    elif self._gloc_strain < 0:
+                        self._gloc_strain = min(0.0, self._gloc_strain + rec)
             hr = vitals.get("heart_rate")
-            if hr is not None and (0 < hr < 40 or hr > 160):
+            if cfg.get("enable_heart_rate_alerts", False) and hr is not None and (0 < hr < 40 or hr > 160):
                 emit("HEART_RATE_ABNORMAL", "心率异常。")
+            def _vital_eta(window: list, cur_val):
+                if cur_val is None or cur_val <= 0:
+                    window.clear()
+                    return None
+                if window and cur_val > window[-1][1] + 0.5:
+                    # Ate or drank -> reset rate window
+                    window.clear()
+                window.append((now, cur_val))
+                window[:] = [(t0, v0) for t0, v0 in window if now - t0 <= 600.0]
+                if len(window) >= 2:
+                    t_old, v_old = window[0]
+                    dt_v = now - t_old
+                    drop = v_old - cur_val
+                    if dt_v >= 20.0 and drop >= 0.3:
+                        return round(cur_val / (drop / dt_v), 1)
+                return None
+
+            def _fmt_mins(sec: float | None) -> str:
+                if sec is None or sec <= 0:
+                    return ""
+                mins = max(1, int(round(sec / 60.0)))
+                if mins >= 60:
+                    h, m = divmod(mins, 60)
+                    return f"约{h}小时{m}分钟" if m else f"约{h}小时"
+                return f"约{mins}分钟"
+
             hunger = vitals.get("hunger_pct")
-            if hunger is not None and hunger <= 20:
-                emit("HUNGER_LOW", f"驾驶员饥饿度偏低，剩余{int(round(hunger))}%，请注意进食。", indicator=False)
+            h_eta = _vital_eta(self._hunger_window, hunger)
+            if h_eta is not None:
+                vitals["hunger_eta_s"] = h_eta
+            if hunger is not None and hunger <= 25:
+                eta_txt = f"，预计还能坚持{_fmt_mins(h_eta)}" if h_eta is not None else ""
+                emit("HUNGER_LOW", f"驾驶员饥饿度偏低，剩余{int(round(hunger))}%{eta_txt}，请注意进食。", indicator=False)
+            elif h_eta is not None and h_eta <= 900.0:
+                emit("HUNGER_ETA_LOW", f"按当前消耗，饱食度预计还能坚持{_fmt_mins(h_eta)}，请注意补充食物。", indicator=False)
+
             thirst = vitals.get("thirst_pct")
-            if thirst is not None and thirst <= 20:
-                emit("THIRST_LOW", f"驾驶员水分偏低，剩余{int(round(thirst))}%，请注意补水。", indicator=False)
+            t_eta = _vital_eta(self._thirst_window, thirst)
+            if t_eta is not None:
+                vitals["thirst_eta_s"] = t_eta
+            if thirst is not None and thirst <= 25:
+                eta_txt = f"，预计还能坚持{_fmt_mins(t_eta)}" if t_eta is not None else ""
+                emit("THIRST_LOW", f"驾驶员水分偏低，剩余{int(round(thirst))}%{eta_txt}，请注意补水。", indicator=False)
+            elif t_eta is not None and t_eta <= 900.0:
+                emit("THIRST_ETA_LOW", f"按当前消耗，水分预计还能坚持{_fmt_mins(t_eta)}，请注意补充饮水。", indicator=False)
             btemp = vitals.get("body_temp_c")
             if btemp is not None:
-                if btemp >= 40.5:
+                if btemp >= 40.0:
                     emit("BODY_TEMP_HIGH", f"警告，核心体温过高，{btemp:.1f}度，注意降温。")
-                elif 10.0 < btemp <= 34.5:
+                elif 10.0 < btemp <= 35.0:
                     emit("BODY_TEMP_LOW", f"警告，核心体温过低，{btemp:.1f}度，注意保暖。")
             intox = vitals.get("intoxication_level")
             if intox is not None:
@@ -403,11 +607,21 @@ class FastAlerts:
                     w for w in self.warnings
                     if w not in ("PROX", "PROX_CRITICAL")
                 ]
+            in_qt_nav = (
+                snapshot.get("quantum_state") in ("aligning", "traveling", "cooldown")
+                or snapshot.get("master_mode") == "navigation"
+            )
             if manual_power_off:
                 # Engines or powerplant manually turned off (not combat damage) -> suppress THR/PWR/COOL/QDRV/RADR/SHLD false alarms.
                 self.warnings = [
                     w for w in self.warnings
                     if w.removesuffix("_CRITICAL") not in ("THR", "PWR", "COOL", "QDRV", "RADR", "SHLD")
+                ]
+            elif in_qt_nav:
+                # Quantum travel / NAV mode automatically suspends main thrusters -> suppress THR/THR_CRITICAL false alarms.
+                self.warnings = [
+                    w for w in self.warnings
+                    if w.removesuffix("_CRITICAL") != "THR"
                 ]
             # Minor WPN indicator (state=3/4) is common when weapons are stowed/locked/low-power; only alert on WPN_CRITICAL.
             self.warnings = [w for w in self.warnings if w != "WPN"]
@@ -456,11 +670,16 @@ class FastAlerts:
                 self._prev_vtol = cur_vtol
 
             cur_eng = snapshot.get("engines_powered")
-            if ship_broken:
-                if cur_eng is False and self._prev_engines is True:
-                    emit("ENG_DAMAGED", "引擎受损失效！")
-            else:
-                _announce_toggle("engines", cur_eng, self._prev_engines, "引擎已上线，推力系统待命。", "引擎已关闭。")
+            in_qt_eng_pause = (
+                snapshot.get("quantum_state") in ("aligning", "traveling", "cooldown")
+                or snapshot.get("master_mode") == "navigation"
+            )
+            if not in_qt_eng_pause:
+                if ship_broken:
+                    if cur_eng is False and self._prev_engines is True:
+                        emit("ENG_DAMAGED", "引擎受损失效！")
+                else:
+                    _announce_toggle("engines", cur_eng, self._prev_engines, "引擎已上线，推力系统待命。", "引擎已关闭。")
             if cur_eng is not None:
                 self._prev_engines = cur_eng
 
@@ -476,14 +695,59 @@ class FastAlerts:
             cur_landed = snapshot.get("is_landed")
             if cur_landed is not None and self._prev_landed is not None and cur_landed != self._prev_landed:
                 if cur_landed:
-                    emit("STATE_LANDED", "已安全着陆。", indicator=False)
+                    env = snapshot.get("environment") or {}
+                    hazards = []
+                    if env.get("breathable") is False:
+                        hazards.append("不可呼吸")
+                    t_c = env.get("temperature_c")
+                    if t_c is not None and t_c <= -40:
+                        hazards.append(f"极寒零下{abs(int(round(t_c)))}度")
+                    elif t_c is not None and t_c >= 55:
+                        hazards.append(f"高温{int(round(t_c))}度")
+                    if env.get("radiation") is not None and env["radiation"] > 0.1:
+                        hazards.append("存在环境辐射")
+                    if hazards:
+                        emit("STATE_LANDED", f"已安全着陆，注意室外{'且'.join(hazards)}，出舱前请检查头盔。", indicator=False)
+                    else:
+                        emit("STATE_LANDED", "已安全着陆。", indicator=False)
                 else:
+                    self._takeoff_at = now
+                    takeoff_g = (snapshot.get("environment") or {}).get("gravity_g")
+                    high_g_no_vtol = (
+                        takeoff_g is not None and takeoff_g >= 1.0
+                        and snapshot.get("vtol_deployed") is False
+                    )
                     if (snapshot.get("doors") or {}).get("open") is True:
                         emit("STATE_TAKEOFF", "已离地升空，注意飞船舱门尚未关闭！", indicator=False)
+                    elif high_g_no_vtol:
+                        emit("STATE_TAKEOFF", "已离地升空，当前处于高重力环境，建议展开垂直起降推进器辅助爬升。", indicator=False)
                     else:
                         emit("STATE_TAKEOFF", "已离地升空。", indicator=False)
             if cur_landed is not None:
                 self._prev_landed = cur_landed
+
+            # Atmospheric entry / exit & climb-out soon-to-escape immersion callout
+            atmo = (snapshot.get("environment") or {}).get("atmo_density")
+            vsi_now = snapshot.get("vertical_speed_mps")
+            if atmo is not None and cur_landed is not True:
+                if self._in_atmosphere is None:
+                    self._in_atmosphere = atmo >= 0.04
+                elif not self._in_atmosphere and atmo >= 0.04:
+                    self._in_atmosphere = True
+                    self._atmo_exit_soon_announced = False
+                    emit("ATMO_ENTER", "正在进入星球大气层，空速正在下降。", indicator=False)
+                elif self._in_atmosphere and atmo <= 0.005:
+                    self._in_atmosphere = False
+                    self._atmo_exit_soon_announced = False
+                    emit("ATMO_EXIT", "已脱离大气层，进入太空环境。", indicator=False)
+                elif (
+                    self._in_atmosphere
+                    and not self._atmo_exit_soon_announced
+                    and 0.005 < atmo <= 0.08
+                    and vsi_now is not None and vsi_now >= 8.0
+                ):
+                    self._atmo_exit_soon_announced = True
+                    emit("ATMO_EXIT_SOON", "大气密度持续下降，即将脱离大气层，可准备切换导航模式校准跃迁。", indicator=False)
 
             # Doors, locks, transformation, boost critical, life support & gravity gen, flight settings
             doors = snapshot.get("doors") or {}
@@ -547,13 +811,161 @@ class FastAlerts:
 
             if snapshot.get("actor_downed") is True:
                 emit("ACTOR_DOWNED", "警告，驾驶员已倒地，请求医疗救援！")
+            if snapshot.get("actor_dead") is True:
+                self._gear_check_pending = True
             if snapshot.get("actor_respawned") is True:
+                self._gear_check_pending = True
                 emit("ACTOR_RESPAWNED", "生命体征已恢复，欢迎重新上线。", indicator=False)
 
-            # Exiting seat (hold Y): announce outside location & planetary environment (never on boarding)
+            # First time sitting in pilot seat after login or death/respawn (excluding planetary surface outposts)
+            entered_cockpit = snapshot.get("entered_seat") is True or (
+                snapshot.get("pilot") is True and self._prev_pilot is False
+            )
+            if entered_cockpit and self._gear_check_pending:
+                loc_txt = f"{snapshot.get('location_path') or ''} {snapshot.get('location_name') or ''}".lower()
+                is_surface_outpost = any(k in loc_txt for k in (
+                    "outpost", "mining", "shubin", "shelter", "bunker", "facility",
+                    "depot", "distribution", "cave", "wreck", "前哨", "矿场", "哨站",
+                    "运营中心", "救援", "设施", "地下", "基地", "地表",
+                ))
+                if not is_surface_outpost:
+                    self._gear_check_pending = False
+                    emit(
+                        "PREFLIGHT_GEAR_CHECK",
+                        "请检查补给品，弹药、医疗枪、牵引枪和打捞装置已准备就绪。",
+                        indicator=False,
+                    )
+
+            # Boarding cockpit (entering pilot seat): professional life-support & cabin welcome callout
+            just_boarded_seat = snapshot.get("entered_seat") is True or (
+                snapshot.get("pilot") is True and self._board_prev_pilot is False
+            )
+            if snapshot.get("pilot") is not None:
+                self._board_prev_pilot = snapshot.get("pilot")
+            if just_boarded_seat:
+                self._leave_seat_pending_at = None
+                self._prev_outdoor = False
+                env_b = snapshot.get("environment") or {}
+                t_b = env_b.get("temperature_c")
+                ls_on = snapshot.get("life_support_on")
+                if t_b is not None and t_b >= 45.0:
+                    emit("STATE_ENTER_SEAT", f"警告，舱内温度异常升高至{int(round(t_b))}度，疑似起火，请立即检查！", indicator=False)
+                elif ls_on is False:
+                    emit("STATE_ENTER_SEAT", "指挥官，检测到已登舰，注意飞船维生系统当前处于关闭状态。", indicator=False)
+                else:
+                    b_parts = ["指挥官，检测到已登舰，飞船维生系统正在工作"]
+                    if t_b is not None:
+                        t_i = int(round(t_b))
+                        b_parts.append(f"舱内零下{abs(t_i)}度" if t_i < 0 else f"舱内{t_i}度")
+                    if self._last_outdoor_temp is not None:
+                        to_i = int(round(self._last_outdoor_temp))
+                        b_parts.append(f"室外零下{abs(to_i)}度" if to_i < 0 else f"室外{to_i}度")
+                    emit("STATE_ENTER_SEAT", "，".join(b_parts) + "。", indicator=False)
+
+            # Live cabin fire / thermal hazard monitoring while inside ship cockpit
+            if snapshot.get("pilot") is True:
+                t_cab = (snapshot.get("environment") or {}).get("temperature_c")
+                if t_cab is not None:
+                    if t_cab >= 45.0:
+                        emit("CABIN_FIRE", f"警告，舱内温度异常升高至{int(round(t_cab))}度，疑似起火，请立即检查！")
+                    elif t_cab <= -10.0 and snapshot.get("life_support_on") is not True:
+                        emit("CABIN_COLD", f"注意，舱内温度骤降至零下{abs(int(round(t_cab)))}度，维生环境异常。")
+
+            def _build_eva_brief(snap: dict) -> str:
+                env_cur = snap.get("environment") or {}
+                t_c = env_cur.get("temperature_c")
+                g_v = env_cur.get("gravity_g")
+                b_v = env_cur.get("breathable")
+                p_v = env_cur.get("pressure_atm")
+                r_v = env_cur.get("radiation")
+                eva_parts = ["指挥官，检测到已离开加压空间"]
+                loc_name = (snap.get("location_name") or "").strip()
+                if loc_name:
+                    eva_parts.append(f"当前位于{loc_name}")
+                if t_c is not None:
+                    t_i = int(round(t_c))
+                    eva_parts.append(f"室外零下{abs(t_i)}度" if t_i < 0 else f"室外{t_i}度")
+                if g_v is not None:
+                    eva_parts.append(f"重力{g_v:g}G")
+                if p_v is not None:
+                    kpa = int(round(p_v * 101.325))
+                    eva_parts.append("真空无气压环境" if kpa <= 2 else f"气压{kpa}千帕")
+                if b_v is False:
+                    eva_parts.append("大气不可呼吸或含有害气体，严禁摘下头盔")
+                elif b_v is True:
+                    if t_c is not None and t_c <= -20:
+                        eva_parts.append("大气可呼吸，但极寒环境请注意保暖")
+                    elif t_c is not None and t_c >= 45:
+                        eva_parts.append("大气可呼吸，但高温环境请注意散热")
+                    elif t_c is not None and t_c <= 8:
+                        eva_parts.append("大气可呼吸，气温偏低注意保暖")
+                    elif p_v is not None and (p_v < 0.5 or p_v > 1.5):
+                        eva_parts.append("大气可呼吸，但气压偏离标准值，建议保持防护")
+                    else:
+                        eva_parts.append("大气可呼吸，符合人体常规作业环境")
+                if r_v is not None and r_v > 0.1:
+                    eva_parts.append("警告，检测到环境辐射，请做好防护并限制暴露时间")
+                return "，".join(eva_parts) + "。"
+
+            def _is_env_indoor(env_cur: dict) -> bool:
+                t_c = env_cur.get("temperature_c")
+                g_v = env_cur.get("gravity_g")
+                b_v = env_cur.get("breathable")
+                p_v = env_cur.get("pressure_atm")
+                r_v = env_cur.get("radiation")
+                return (
+                    b_v is True
+                    and (g_v is None or 0.9 <= g_v <= 1.1)
+                    and (t_c is None or 15.0 <= t_c <= 28.0)
+                    and (p_v is None or 0.95 <= p_v <= 1.05)
+                    and (r_v is None or r_v <= 0.1)
+                )
+
+            # Exiting seat (hold Y): wait up to 1.0s if telemetry is still showing 21C/1G/1atm cabin residue
             if snapshot.get("left_seat") is True:
-                parts = ["已离开驾驶座", *_env_parts(snapshot, include_ship=False)]
-                emit("STATE_LEAVE_SEAT", "，".join(parts) + "。", indicator=False)
+                env_cur = snapshot.get("environment") or {}
+                has_env = any(env_cur.get(k) is not None for k in ("temperature_c", "gravity_g", "breathable"))
+                if has_env and _is_env_indoor(env_cur) and env_cur.get("pressure_atm") == 1.0:
+                    self._leave_seat_pending_at = now
+                else:
+                    self._leave_seat_pending_at = None
+                    parts = ["已离开驾驶座", *_env_parts(snapshot, include_ship=False)]
+                    emit("STATE_LEAVE_SEAT", "，".join(parts) + "。", indicator=False)
+                    if has_env and not _is_env_indoor(env_cur):
+                        self._prev_outdoor = True
+
+            if self._leave_seat_pending_at is not None and snapshot.get("pilot") is not True:
+                env_cur = snapshot.get("environment") or {}
+                if not _is_env_indoor(env_cur):
+                    self._leave_seat_pending_at = None
+                    self._prev_outdoor = True
+                    emit("ENV_OUTDOOR", _build_eva_brief(snapshot), indicator=False)
+                elif (now - self._leave_seat_pending_at) >= 1.0:
+                    self._leave_seat_pending_at = None
+                    self._prev_outdoor = False
+                    parts = ["已离开驾驶座", *_env_parts(snapshot, include_ship=False)]
+                    emit("STATE_LEAVE_SEAT", "，".join(parts) + "。", indicator=False)
+
+            # Stepping from cabin/indoor pressurized space out into planetary/lunar exterior (or back inside)
+            if snapshot.get("pilot") is False and self._online_announced and self._leave_seat_pending_at is None:
+                env_cur = snapshot.get("environment") or {}
+                if any(env_cur.get(k) is not None for k in ("temperature_c", "gravity_g", "breathable")):
+                    cur_outdoor = not _is_env_indoor(env_cur)
+                    if cur_outdoor and env_cur.get("temperature_c") is not None:
+                        self._last_outdoor_temp = env_cur.get("temperature_c")
+                    if cur_outdoor and self._prev_outdoor is False and snapshot.get("left_seat") is not True:
+                        emit("ENV_OUTDOOR", _build_eva_brief(snapshot), indicator=False)
+                    elif not cur_outdoor and self._prev_outdoor is True and snapshot.get("left_seat") is not True:
+                        t_in = env_cur.get("temperature_c")
+                        in_parts = ["指挥官，检测到已进入封闭加压空间"]
+                        if t_in is not None:
+                            ti = int(round(t_in))
+                            in_parts.append(f"室内零下{abs(ti)}度" if ti < 0 else f"室内{ti}度")
+                        in_parts.append("大气可呼吸")
+                        emit("ENV_INDOOR", "，".join(in_parts) + "。", indicator=False)
+                    self._prev_outdoor = cur_outdoor
+            elif snapshot.get("pilot") is True:
+                self._prev_outdoor = False
 
             # Tracked contract announcements (new contract, objective progress, time-limit warnings)
             c = snapshot.get("contract")
@@ -662,6 +1074,53 @@ class FastAlerts:
                     return f"{mins}分钟"
                 return f"{rem}秒"
 
+            def _fmt_dist(dist_m: float | None) -> str:
+                if dist_m is None or dist_m <= 0:
+                    return ""
+                km = dist_m / 1000.0
+                if km >= 1_000_000:
+                    return f"{km / 1_000_000:.1f}百万公里"
+                if km >= 10_000:
+                    return f"{km / 10_000:.1f}万公里"
+                if km >= 1:
+                    return f"{int(round(km))}公里"
+                return f"{int(round(dist_m))}米"
+
+            ship_key = (snapshot.get("ship_name") or "__default__").strip()
+            qt_fuel_now = (snapshot.get("fuel") or {}).get("quantum_pct")
+            qt_drive_ov = str(cfg.get("quantum_drive") or "auto").strip().lower()
+
+            def _estimate_qt_jump(dist_m: float | None, eta_s: float | None) -> tuple[float | None, str]:
+                """Return (estimated_eta_s, fuel_estimation_phrase) using UI override -> learned burn -> Erkul DB."""
+                from .quantum_db import estimate_jump
+
+                db_est = estimate_jump(ship_key, dist_m, eta_s, override_drive=qt_drive_ov)
+                eff_eta = eta_s if (eta_s is not None and eta_s > 0) else (db_est["est_eta_s"] if db_est else None)
+                if qt_fuel_now is None:
+                    return eff_eta, ""
+                est_cost = None
+                if qt_drive_ov != "auto" and db_est:
+                    est_cost = db_est["cost_pct"]
+                else:
+                    burn_info = self._ship_qt_burn.get(ship_key)
+                    if burn_info:
+                        pct_per_m, pct_per_s = burn_info
+                        if dist_m and dist_m > 0 and pct_per_m:
+                            est_cost = dist_m * pct_per_m
+                        elif eff_eta and eff_eta > 0 and pct_per_s:
+                            est_cost = eff_eta * pct_per_s
+                    if est_cost is None and db_est:
+                        est_cost = db_est["cost_pct"]
+                if est_cost is not None and est_cost >= 0.5:
+                    cost_i = max(1, int(round(est_cost)))
+                    rem_i = max(0, int(round(qt_fuel_now - est_cost)))
+                    if qt_fuel_now < est_cost:
+                        return eff_eta, f"，预计消耗约{cost_i}%量子燃料，警告当前燃料剩余{int(round(qt_fuel_now))}%可能不足"
+                    if est_cost >= 5.0 and (qt_fuel_now - est_cost) < est_cost:
+                        return eff_eta, f"，预计消耗约{cost_i}%量子燃料，抵达后剩余约{rem_i}%，指挥官，如果您要返程的话燃料不足，建议在目的地补油"
+                    return eff_eta, f"，预计消耗约{cost_i}%量子燃料，抵达后剩余约{rem_i}%"
+                return eff_eta, f"，当前量子燃料剩余{int(round(qt_fuel_now))}%"
+
             def _emit_qt(code: str, msg: str) -> None:
                 # Short hops can occur back-to-back within a few seconds; use a tight 1.2s debounce instead of 8s cooldown.
                 if now - self._last.get(code, -math.inf) >= 1.2:
@@ -680,7 +1139,25 @@ class FastAlerts:
                 target_key = qt_dest or "__unnamed__"
                 if self._qt_ready_announced_for != target_key:
                     self._qt_ready_announced_for = target_key
-                    if qt_dest:
+                    est_dist = dist
+                    approx = False
+                    if (est_dist is None or est_dist <= 0) and qt_dest:
+                        from .quantum_db import estimate_starmap_distance_m
+                        origin_loc = (snapshot.get("location_path") or snapshot.get("location_name") or "").strip()
+                        est_dist = estimate_starmap_distance_m(origin_loc, qt_dest)
+                        approx = est_dist is not None
+                    eff_eta, f_str = _estimate_qt_jump(est_dist, eta)
+                    extra = []
+                    d_str = _fmt_dist(est_dist)
+                    if d_str:
+                        extra.append(f"{'估算距离约' if approx else '距离'}{d_str}")
+                    if eff_eta is not None and eff_eta > 0:
+                        extra.append(f"预计{_fmt_eta(eff_eta)}")
+                    if extra or f_str:
+                        head = f"跃迁已锁定，目的地 {qt_dest}" if qt_dest else "跃迁已锁定"
+                        mid = ("，" + "，".join(extra)) if extra else ""
+                        _emit_qt("QT_READY", f"{head}{mid}{f_str}。")
+                    elif qt_dest:
                         _emit_qt("QT_READY", f"已锁定 {qt_dest}，校准完成。")
                     else:
                         _emit_qt("QT_READY", "量子校准完成。")
@@ -697,33 +1174,61 @@ class FastAlerts:
                     self._qt_short_jump = is_short
                     self._qt_eta_announced = bool(eta is not None and eta > 0)
                     self._qt_soon_announced = bool(is_short)
+                    self._qt_overtime_warned = False
+                    self._qt_jump_start = {
+                        "t": now, "fuel": qt_fuel_now, "dist": dist, "ship": ship_key,
+                    }
                     if is_short:
                         _emit_qt("QT_JUMP", f"跃迁至 {dest_label}。" if dest_label else "短距跃迁启动。")
                     else:
+                        eff_eta, fuel_txt = _estimate_qt_jump(dist, eta)
                         dest_txt = f"，目的地 {dest_label}" if dest_label else ""
-                        eta_txt = f"，预计{_fmt_eta(eta)}后抵达" if (eta is not None and eta > 0) else ""
-                        _emit_qt("QT_JUMP", f"量子跃迁已启动{dest_txt}{eta_txt}。")
+                        d_str = _fmt_dist(dist)
+                        dist_txt = f"，距离{d_str}" if d_str else ""
+                        eta_txt = f"，预计{_fmt_eta(eff_eta)}后抵达" if (eff_eta is not None and eff_eta > 0) else ""
+                        _emit_qt("QT_JUMP", f"量子跃迁已启动{dest_txt}{dist_txt}{eta_txt}{fuel_txt}。")
                 elif not self._qt_eta_announced and eta is not None and eta > 0:
                     self._qt_eta_announced = True
+                    if self._qt_jump_start is not None and self._qt_jump_start.get("dist") is None and dist:
+                        self._qt_jump_start["dist"] = dist
                     if eta <= 15:
                         self._qt_short_jump = True
                         self._qt_soon_announced = True
                     else:
+                        eff_eta, fuel_txt = _estimate_qt_jump(dist, eta)
                         dest_txt = f" {dest_label}" if dest_label else "目标空域"
-                        _emit_qt("QT_ETA", f"预计{_fmt_eta(eta)}后抵达{dest_txt}。")
+                        d_str = _fmt_dist(dist)
+                        dist_txt = f"，距离{d_str}" if d_str else ""
+                        _emit_qt("QT_ETA", f"预计{_fmt_eta(eff_eta or eta)}后抵达{dest_txt}{dist_txt}{fuel_txt}。")
                 elif not self._qt_short_jump and not self._qt_soon_announced and eta is not None and 2 <= eta <= 10:
                     self._qt_soon_announced = True
                     dest_txt = f" {dest_label}" if dest_label else "目标空域"
                     _emit_qt("QT_SOON", f"即将脱离量子跃迁，预计{int(round(eta))}秒后抵达{dest_txt}。")
+                # Contract time-limit vs Quantum ETA feasibility warning
+                c_rem_qt = (snapshot.get("contract") or {}).get("remaining_s") if isinstance(snapshot.get("contract"), dict) else None
+                if not self._qt_overtime_warned and eta is not None and c_rem_qt is not None and c_rem_qt > 0 and eta > c_rem_qt:
+                    self._qt_overtime_warned = True
+                    emit("QT_CONTRACT_OVERTIME", "注意，预计跃迁抵达时间将超出当前任务剩余时限！", indicator=False)
             elif self._prev_qt_state == "traveling" and cur_qt in ("cooldown", "idle", "off"):
+                # Learn actual quantum fuel burn rate for this ship from the completed jump
+                if self._qt_jump_start and qt_fuel_now is not None and self._qt_jump_start.get("fuel") is not None:
+                    used = self._qt_jump_start["fuel"] - qt_fuel_now
+                    dur = now - self._qt_jump_start["t"]
+                    d0 = self._qt_jump_start.get("dist")
+                    if used > 0.2 and dur >= 3.0:
+                        pct_per_m = (used / d0) if (d0 and d0 > 100_000) else None
+                        pct_per_s = used / dur
+                        self._ship_qt_burn[self._qt_jump_start["ship"]] = (pct_per_m, pct_per_s)
+                self._qt_jump_start = None
                 arrived = self._qt_active_dest or (snapshot.get("location_name") or "").strip()
                 if self._qt_short_jump:
                     _emit_qt("QT_ARRIVED", f"已抵达 {arrived}。" if arrived else "跃迁抵达。")
                 else:
+                    rem_f = f"，量子燃料剩余{int(round(qt_fuel_now))}%" if qt_fuel_now is not None else ""
                     if arrived:
-                        _emit_qt("QT_ARRIVED", f"已脱离量子跃迁，抵达 {arrived}。")
+                        _emit_qt("QT_ARRIVED", f"已脱离量子跃迁，抵达 {arrived}{rem_f}。")
                     else:
-                        _emit_qt("QT_ARRIVED", "已脱离量子跃迁，抵达目标空域。")
+                        _emit_qt("QT_ARRIVED", f"已脱离量子跃迁，抵达目标空域{rem_f}。")
                 self._qt_active_dest = ""
                 self._qt_eta_announced = False
                 self._qt_soon_announced = False
@@ -733,11 +1238,48 @@ class FastAlerts:
 
         if cfg.get("enable_countermeasure_alerts", True):
             ship_name = snapshot.get("ship_name") or ""
+            is_live = snapshot.get("mode") == "live"
+            cur_pilot = snapshot.get("pilot")
+            cur_power = snapshot.get("powerplants_on")
+            if is_live:
+                just_seated = snapshot.get("entered_seat") is True or (
+                    cur_pilot is True and self._cm_prev_pilot is not True
+                )
+                just_powered = cur_power is True and self._cm_prev_power is False
+                ship_changed = bool(ship_name) and ship_name != self._cm_prev_ship
+                if just_seated or just_powered or ship_changed:
+                    self._cm_settle_until = max(self._cm_settle_until, now + 2.5)
+                    self._prev_cm.clear()
+                    self._cm_zero_since.clear()
+                    if cur_pilot is True or snapshot.get("entered_seat") is True:
+                        self._weapon_brief_pending = True
+                if cur_pilot is False:
+                    self._weapon_brief_pending = False
+                if cur_pilot is not None:
+                    self._cm_prev_pilot = cur_pilot
+                if cur_power is not None:
+                    self._cm_prev_power = cur_power
+                if ship_name:
+                    self._cm_prev_ship = ship_name
+
+            settling = is_live and now < self._cm_settle_until
             restocked = False
             for key, label in (("flares", "诱饵弹"), ("noise", "噪声干扰弹")):
                 count = snapshot.get("countermeasures", {}).get(key)
                 prev_count = self._prev_cm.get(key)
-                if snapshot.get("mode") == "live" and count is not None and prev_count is not None and count > prev_count:
+                if settling:
+                    if count is not None and count > 0:
+                        self._prev_cm[key] = count
+                        self._cm_zero_since.pop(key, None)
+                    continue
+                if is_live and prev_count is None and count == 0:
+                    # Wait 2.0s before reporting 0 on first sight in case telemetry is still initializing (0 -> 5).
+                    first_zero = self._cm_zero_since.setdefault(key, now)
+                    if (now - first_zero) < 2.0:
+                        continue
+                elif count is not None and count > 0:
+                    self._cm_zero_since.pop(key, None)
+                if is_live and count is not None and prev_count is not None and count > prev_count:
                     restocked = True
                 if low(count, "countermeasure_low_count", 5):
                     # On a real/named ship with non-zero stock on first sight (e.g. L-22 full 5 noise),
@@ -753,6 +1295,40 @@ class FastAlerts:
                     self._prev_cm[key] = count
             if restocked:
                 emit("SERVICE_RESTOCK", "反制弹药补给完成。", indicator=False)
+            # Professional weapon-group & countermeasures check once power/seat telemetry settles.
+            if is_live and self._weapon_brief_pending and not settling and cur_pilot is True:
+                wp = snapshot.get("weapons") or {}
+                total_w = int(wp.get("total") or 0)
+                ready_w = int(wp.get("ready") or 0)
+                preset_raw = (wp.get("preset") or "").strip()
+                if total_w > 0 or preset_raw:
+                    self._weapon_brief_pending = False
+                    preset_map = {
+                        "all weapons": "全部武器",
+                        "guns": "主炮组",
+                        "missiles": "导弹组",
+                        "mining": "采矿组",
+                        "salvage": "打捞组",
+                    }
+                    preset_zh = preset_map.get(preset_raw.lower(), preset_raw) if preset_raw else "默认武器组"
+                    parts = [f"武器系统自检完成，当前武器组{preset_zh}"]
+                    if total_w > 0:
+                        if ready_w >= total_w:
+                            parts.append(f"共{total_w}门武器全部就绪")
+                        elif ready_w > 0:
+                            parts.append(f"共{total_w}门武器，{ready_w}门就绪")
+                        else:
+                            parts.append(f"共{total_w}门武器，当前未就绪")
+                    cm_now = snapshot.get("countermeasures") or {}
+                    flares_n = cm_now.get("flares")
+                    noise_n = cm_now.get("noise")
+                    if flares_n is not None and noise_n is not None:
+                        parts.append(f"诱饵弹{int(flares_n)}发，噪声干扰弹{int(noise_n)}发")
+                    elif flares_n is not None:
+                        parts.append(f"诱饵弹{int(flares_n)}发")
+                    elif noise_n is not None:
+                        parts.append(f"噪声干扰弹{int(noise_n)}发")
+                    emit("WEAPON_SELF_CHECK", "，".join(parts) + "。", indicator=False)
         return messages
 
 
@@ -857,6 +1433,130 @@ def _synthesize_edge_mp3(text: str, voice: str, rate: float, cache_dir: Path) ->
     return out_path
 
 
+def _apply_voice_fx(mp3_path: Path, fx_mode: str) -> Path:
+    """Apply lightweight cinematic sci-fi AI / MOSS / Jarvis / Friday / radio DSP filter to cached MP3 -> WAV."""
+    mode = (fx_mode or "none").strip().lower()
+    if mode == "titan_v2":
+        try:
+            from .titan import apply_titan
+            return apply_titan(mp3_path)
+        except Exception:
+            return mp3_path
+    if mode not in ("holo_ai", "moss", "jarvis", "friday", "radio"):
+        return mp3_path
+    out_wav = mp3_path.with_name(f"{mp3_path.stem}.{mode}.wav")
+    if out_wav.is_file() and out_wav.stat().st_size > 512:
+        return out_wav
+    try:
+        import av
+        import numpy as np
+
+        container = av.open(str(mp3_path))
+        try:
+            stream = container.streams.audio[0]
+            sr = int(stream.codec_context.rate or 24000)
+            chunks = [frame.to_ndarray() for frame in container.decode(audio=0)]
+        finally:
+            container.close()
+        if not chunks:
+            return mp3_path
+        arr = np.concatenate(chunks, axis=-1).astype(np.float32)
+        mono = arr.mean(axis=0) if arr.ndim > 1 else arr
+        if mono.size < 64:
+            return mp3_path
+
+        # Pad tail for spatial reverb decay
+        pad = int(sr * (0.20 if mode in ("holo_ai", "moss", "jarvis") else 0.08))
+        sig = np.concatenate([mono, np.zeros(pad, dtype=np.float32)])
+        freqs = np.fft.rfftfreq(sig.size, d=1.0 / sr)
+        spec = np.fft.rfft(sig)
+
+        if mode == "moss":
+            # Wandering Earth MOSS: cold, crisp station-PA EQ + subtle 7ms metallic comb + micro-electronic sheen
+            eq = np.ones_like(freqs, dtype=np.float32)
+            eq *= np.clip((freqs - 150.0) / 140.0, 0.12, 1.0)
+            eq *= 1.0 + 0.42 * np.exp(-0.5 * ((freqs - 2900.0) / 1100.0) ** 2)
+            eq *= np.where(freqs > 7200.0, np.exp(-((freqs - 7200.0) / 2200.0) ** 2), 1.0)
+            y = np.fft.irfft(spec * eq, n=sig.size).astype(np.float32)
+            # Subtle cold AI micro-modulation (6% depth at 42Hz — clear articulation, distinct supercomputer feel)
+            t_sig = np.arange(y.size, dtype=np.float32) / sr
+            y = y * (1.0 - 0.06 + 0.06 * np.sin(2 * np.pi * 42.0 * t_sig))
+            out = y.copy()
+            for ms, gain in ((7.0, 0.14), (16.0, 0.08), (29.0, 0.14), (59.0, 0.09), (96.0, 0.045)):
+                d = int(sr * ms / 1000.0)
+                if d < out.size:
+                    out[d:] += y[:-d] * gain
+            out = np.tanh(out * 1.18) / 1.18
+            chime_n = int(sr * 0.048)
+            t = np.arange(chime_n, dtype=np.float32) / sr
+            env = np.exp(-t * 55.0) * np.minimum(1.0, t / 0.003)
+            chime = (0.055 * np.sin(2 * np.pi * 880.0 * t) + 0.02 * np.sin(2 * np.pi * 1320.0 * t)) * env
+            out = np.concatenate([chime, np.zeros(int(sr * 0.028), dtype=np.float32), out])
+        elif mode == "friday":
+            # F.R.I.D.A.Y. tactical helmet-comms AI: tight focused presence + crisp micro-reflection + sharp ping
+            eq = np.ones_like(freqs, dtype=np.float32)
+            eq *= np.clip((freqs - 210.0) / 130.0, 0.08, 1.0)
+            eq *= 1.0 + 0.40 * np.exp(-0.5 * ((freqs - 3100.0) / 1200.0) ** 2)
+            eq *= np.where(freqs > 6200.0, np.exp(-((freqs - 6200.0) / 1800.0) ** 2), 1.0)
+            y = np.fft.irfft(spec * eq, n=sig.size).astype(np.float32)
+            out = y.copy()
+            for ms, gain in ((9.0, 0.12), (19.0, 0.07), (33.0, 0.035)):
+                d = int(sr * ms / 1000.0)
+                if d < out.size:
+                    out[d:] += y[:-d] * gain
+            out = np.tanh(out * 1.35) * 0.84
+            chime_n = int(sr * 0.036)
+            t = np.arange(chime_n, dtype=np.float32) / sr
+            env = np.exp(-t * 75.0) * np.minimum(1.0, t / 0.003)
+            chime = (0.05 * np.sin(2 * np.pi * 1560.0 * t) + 0.025 * np.sin(2 * np.pi * 2340.0 * t)) * env
+            out = np.concatenate([chime, np.zeros(int(sr * 0.02), dtype=np.float32), out])
+        elif mode in ("holo_ai", "jarvis"):
+            # J.A.R.V.I.S. / Holo-AI: warm magnetic low-mid + silky presence + holographic suite reverb
+            eq = np.ones_like(freqs, dtype=np.float32)
+            eq *= np.clip((freqs - 95.0) / 105.0, 0.18, 1.0)
+            eq *= 1.0 + 0.36 * np.exp(-0.5 * ((freqs - 3200.0) / 1350.0) ** 2)
+            eq *= np.where(freqs > 8200.0, np.exp(-((freqs - 8200.0) / 2600.0) ** 2), 1.0)
+            y = np.fft.irfft(spec * eq, n=sig.size).astype(np.float32)
+            out = y.copy()
+            for ms, gain in ((11.0, 0.10), (24.0, 0.15), (47.0, 0.09), (78.0, 0.05), (116.0, 0.025)):
+                d = int(sr * ms / 1000.0)
+                if d < out.size:
+                    out[d:] += y[:-d] * gain
+            out = np.tanh(out * 1.12) / 1.12
+            chime_n = int(sr * 0.044)
+            t = np.arange(chime_n, dtype=np.float32) / sr
+            env = np.exp(-t * 62.0) * np.minimum(1.0, t / 0.004)
+            chime = (0.048 * np.sin(2 * np.pi * 1180.0 * t) + 0.032 * np.sin(2 * np.pi * 1760.0 * t)) * env
+            out = np.concatenate([chime, np.zeros(int(sr * 0.024), dtype=np.float32), out])
+        else:
+            # Tactical comms radio bandpass (340Hz - 3400Hz) + compression + subtle static
+            eq = np.clip((freqs - 260.0) / 120.0, 0.0, 1.0) * np.clip((3700.0 - freqs) / 450.0, 0.0, 1.0)
+            eq *= 1.0 + 0.45 * np.exp(-0.5 * ((freqs - 1800.0) / 700.0) ** 2)
+            y = np.fft.irfft(spec * eq, n=sig.size).astype(np.float32)
+            out = np.tanh(y * 2.1) * 0.68
+            rng = np.random.default_rng(42)
+            out += rng.normal(0.0, 0.0045, size=out.size).astype(np.float32)
+            click_n = int(sr * 0.03)
+            t = np.arange(click_n, dtype=np.float32) / sr
+            click = 0.06 * np.sin(2 * np.pi * 950.0 * t) * np.exp(-t * 90.0)
+            out = np.concatenate([click, out])
+
+        peak = float(np.max(np.abs(out)))
+        if peak > 0.94:
+            out = out * (0.94 / peak)
+        pcm = np.clip(out * 32767.0, -32768, 32767).astype(np.int16)
+        tmp_wav = out_wav.with_suffix(".tmp.wav")
+        with wave.open(str(tmp_wav), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(pcm.tobytes())
+        tmp_wav.replace(out_wav)
+        return out_wav
+    except Exception:
+        return mp3_path
+
+
 class SpeechQueue:
     """Lazy, bounded, priority-aware speech queue.
 
@@ -873,6 +1573,7 @@ class SpeechQueue:
         self.volume = max(0, min(1, _float(cfg.get("voice_volume"), .9)))
         self.engine = str(cfg.get("engine") or cfg.get("offline_engine") or "edge_tts").strip().lower()
         self.voice_name = str(cfg.get("voice_name") or DEFAULT_EDGE_VOICE).strip() or DEFAULT_EDGE_VOICE
+        self.voice_fx = str(cfg.get("voice_fx") or "titan_v2").strip().lower()
         app_root = (
             Path(sys.executable).resolve().parent
             if getattr(sys, "frozen", False)
@@ -890,6 +1591,27 @@ class SpeechQueue:
         self._lock = threading.Lock()
         self._cond = threading.Condition(self._lock)
         self._thread = None
+        self._softvoice = None
+        self._prewarm_thread = None
+        if self.engine == "soft_v2" and not self.muted:
+            from .softvoice import SoftVoiceWorker, prewarm_critical_phrases
+            self._softvoice = SoftVoiceWorker()
+            try:
+                self._softvoice.warmup(app_root)
+            except OSError:
+                pass  # Retry on demand through the normal SAPI fallback path.
+
+            def _is_speech_busy():
+                with self._lock:
+                    return bool(self._items) or self._current_priority is not None
+
+            self._prewarm_thread = threading.Thread(
+                target=prewarm_critical_phrases,
+                args=(self._softvoice, self._cache_dir, self.rate, self._closed, _is_speech_busy),
+                daemon=True,
+                name="SoftVoicePrewarm",
+            )
+            self._prewarm_thread.start()
 
     def say(
         self,
@@ -996,10 +1718,21 @@ class SpeechQueue:
                 _prio, text = item
                 spoken = _normalize_tts_text(text)
                 self._interrupt.clear()
+                if self.engine == "soft_v2":
+                    try:
+                        path = self._softvoice.synthesize(
+                            self._cache_dir, spoken, self.rate, self._closed, self._interrupt)
+                        if path is not None and not self._interrupt.is_set() and not self._closed.is_set():
+                            _play_mp3_windows(path, self.volume, self._closed, self._interrupt)
+                        continue
+                    except Exception:
+                        if self._error:
+                            self._error("低电音 V2 合成失败，已切换为系统语音。")
                 if self.engine == "edge_tts":
                     try:
                         mp3_path = _synthesize_edge_mp3(spoken, self.voice_name, self.rate, self._cache_dir)
-                        _play_mp3_windows(mp3_path, self.volume, self._closed, self._interrupt)
+                        audio_path = _apply_voice_fx(mp3_path, self.voice_fx)
+                        _play_mp3_windows(audio_path, self.volume, self._closed, self._interrupt)
                         continue
                     except Exception:
                         # Automatic fallback to offline SAPI5 when network is unavailable.
@@ -1019,5 +1752,7 @@ class SpeechQueue:
             self._closed.set()
             self._cond.notify_all()
             thread = self._thread
+        if self._softvoice is not None:
+            self._softvoice.close()
         if thread and thread is not threading.current_thread():
             thread.join(timeout=.5)

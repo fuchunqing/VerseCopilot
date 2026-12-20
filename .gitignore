@@ -9,14 +9,16 @@
 /proto/_deps/
 /models/
 /tts_cache/
-*.mp3
-*.wav
+/tts_cache_backup/
+/tts_cache/*.mp3
+/tts_cache/*.wav
 
 # Packaging outputs & personal edition
 /build/_work/
 /dist/
 /releases/
 /personal/
+/SoftVoice/
 /setup_telemetry.py
 
 # Python & IDE
@@ -25,3 +27,19 @@ __pycache__/
 .venv/
 .vscode/
 .idea/
+# Local handoff notes and private runtime files
+/docs/RELEASE_COPY_v0.1.0.md
+/docs/donate/放收款码说明.txt
+/config.json.*
+.env.*
+*.onnx
+*.safetensors
+*.npy
+*.pt
+*.pth
+*.ckpt
+*.mp3
+*.wav
+!/sounds/gpws.mp3
+!/sounds/gpws.wav
+!/sounds/touchdown.mp3

@@ -13,6 +13,7 @@ import time
 from . import ai_brain
 from .actions import parse_hotkey
 from .fast_alerts import FastAlerts, SpeechQueue
+from .sfx import CockpitSfx
 from .telemetry import STALE_SECONDS, TelemetryClient, empty_state
 
 _EXTRA_PTT_VK = {
@@ -87,11 +88,20 @@ class VerseBridge:
             self._log("warn", "sys", "配置不可用，已禁用外部服务和按键。")
         self._alerts = FastAlerts(self._cfg.get("alert_thresholds"))
         self._speech = self._new_speech()
+        self._sfx = CockpitSfx(self._cfg.get("tts"), app_root=self.config_path.resolve().parent)
         self._ptt = self._new_ptt()
         self._ptt_status = "ready"
         self._ptt_last_text = ""
         self._ptt_stop = threading.Event()
         self._ptt_thread = None
+        self._debrief = {
+            "started_at": time.time(),
+            "max_speed_mps": 0.0,
+            "peak_g": 0.0,
+            "min_shield_pct": None,
+            "earned_uec": 0,
+            "base_uec": None,
+        }
         self._log("info", "sys", "副驾已就绪，请选择实机或模拟模式。")
 
     def _new_ptt(self):
@@ -196,6 +206,34 @@ class VerseBridge:
             snapshot["ship_name"] = ai_brain.redact(snapshot["ship_name"], self._cfg)
             messages = self._alerts.evaluate(snapshot)
             snapshot["warnings"] = list(self._alerts.warnings)
+            # Update lightweight flight black-box debrief stats
+            if snapshot.get("mode") == "live":
+                db = self._debrief
+                spd_v = snapshot.get("speed_mps")
+                if spd_v is not None and spd_v > db["max_speed_mps"]:
+                    db["max_speed_mps"] = round(float(spd_v), 1)
+                g_v = (snapshot.get("vitals") or {}).get("g_force")
+                if g_v is not None and abs(g_v) > db["peak_g"]:
+                    db["peak_g"] = round(abs(float(g_v)), 2)
+                sh_v = (snapshot.get("shields") or {}).get("avg")
+                if sh_v is not None and snapshot.get("shields_powered") is True:
+                    if db["min_shield_pct"] is None or sh_v < db["min_shield_pct"]:
+                        db["min_shield_pct"] = round(float(sh_v), 1)
+                uec_v = snapshot.get("uec_balance")
+                if uec_v is not None:
+                    if db["base_uec"] is None:
+                        db["base_uec"] = int(uec_v)
+                    else:
+                        delta = int(uec_v) - db["base_uec"]
+                        if delta > db["earned_uec"]:
+                            db["earned_uec"] = delta
+                snapshot["debrief"] = {
+                    "duration_s": int(max(0, time.time() - db["started_at"])),
+                    "max_speed_mps": db["max_speed_mps"],
+                    "peak_g": db["peak_g"],
+                    "min_shield_pct": db["min_shield_pct"],
+                    "earned_uec": db["earned_uec"],
+                }
             self._state = snapshot
             self._last_frame = time.monotonic()
             # Silent automatic fallback: simulated warnings must not sound like live ones.
@@ -211,7 +249,19 @@ class VerseBridge:
                         "生命值", "血氧", "濒临失效", "导弹", "受击", "立即拉起", "撞地", "碰撞预警",
                         "黑视", "红视", "松杆", "损毁", "严重受损", "受损失效",
                     ))
+                    is_gpws_sfx = any(k in message for k in (
+                        "立即拉起", "撞地", "碰撞预警", "下降速率偏高", "不要下沉", "请放下起落架",
+                    ))
+                    # Aviation EGPWS style: play Whoop-Whoop simultaneously with altitude callouts when descending fast
+                    fast_descent_alt = (
+                        is_alt
+                        and (
+                            snapshot.get("impact_risk") in ("pull_up", "caution")
+                            or (snapshot.get("vertical_speed_mps") is not None and snapshot.get("vertical_speed_mps") <= -12.0)
+                        )
+                    )
                     if is_landed_msg:
+                        self._sfx.play("touchdown")
                         self._speech.say(
                             message,
                             ttl=5.0,
@@ -230,6 +280,8 @@ class VerseBridge:
                             interrupt_current=True,
                         )
                     elif is_urgent:
+                        if is_gpws_sfx:
+                            self._sfx.play("gpws")
                         self._speech.say(
                             message,
                             ttl=3.5,
@@ -247,6 +299,8 @@ class VerseBridge:
                             interrupt_current=False,
                         )
                     elif is_alt:
+                        if fast_descent_alt:
+                            self._sfx.play("gpws")
                         self._speech.say(
                             message,
                             ttl=1.8,
@@ -255,6 +309,8 @@ class VerseBridge:
                             interrupt_current=False,
                         )
                     else:
+                        if is_gpws_sfx:
+                            self._sfx.play("gpws")
                         self._speech.say(
                             message,
                             ttl=120.0,
@@ -327,6 +383,7 @@ class VerseBridge:
                 speech = None
                 if cfg.get("tts") != old.get("tts"):
                     speech, self._speech = self._speech, self._new_speech()
+                    self._sfx.update_config(cfg.get("tts"))
                 if cfg.get("controls") != old.get("controls"):
                     self._ptt = self._new_ptt()
             if speech:
@@ -344,6 +401,10 @@ class VerseBridge:
             message = "测试语音已排队。" if ok else "语音已静音、设备不可用或队列已满。"
             self._log("info" if ok else "warn", "fast", message)
             return {"ok": ok, "message": message}
+
+    def test_sfx(self, cue: str = "gpws") -> dict:
+        ok = self._sfx.play(cue, force=True)
+        return {"ok": ok, "message": f"音效 {cue} 已播放。" if ok else f"未找到音效文件 {cue}。"}
 
     def test_deepseek(self, api_key=None, base_url=None, model=None) -> dict:
         with self._lock:

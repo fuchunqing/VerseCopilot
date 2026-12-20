@@ -72,6 +72,7 @@
     setSlider("cfg-slow-ms", "lbl-slow-ms", th.slow_refresh_ms ?? 800, " ms");
     if ($("cfg-urgent-hp")) $("cfg-urgent-hp").checked = th.urgent_health_interrupt !== false;
     if ($("cfg-suit-mode")) $("cfg-suit-mode").value = th.suit_mode || "flight_suit";
+    if ($("cfg-qt-drive")) $("cfg-qt-drive").value = th.quantum_drive || "auto";
 
     $("cfg-ds-key").value = cfg.deepseek_api_key || "";
     $("cfg-ds-url").value = cfg.deepseek_base_url || "https://api.deepseek.com";
@@ -83,11 +84,14 @@
     const ttsVoice = tts.voice_name || "zh-CN-XiaoyiNeural";
     const voiceSel = $("cfg-tts-voice");
     if (voiceSel) {
-      const val = ttsEngine === "sapi5" ? "sapi5|sapi5" : `edge_tts|${ttsVoice}`;
+      const val = ttsEngine === "soft_v2" ? "soft_v2|soft_v2" : ttsEngine === "sapi5" ? "sapi5|sapi5" : `edge_tts|${ttsVoice}`;
       voiceSel.value = [...voiceSel.options].some((o) => o.value === val) ? val : "edge_tts|zh-CN-XiaoyiNeural";
     }
+    if ($("cfg-tts-fx")) $("cfg-tts-fx").value = tts.voice_fx || "titan_v2";
     setSlider("cfg-tts-rate", "lbl-tts-rate", tts.voice_rate ?? 190, "");
     setSlider("cfg-tts-vol", "lbl-tts-vol", Math.round((tts.voice_volume ?? 0.9) * 100), "%");
+    if ($("cfg-sfx-enabled")) $("cfg-sfx-enabled").checked = tts.sfx_enabled !== false;
+    setSlider("cfg-sfx-vol", "lbl-sfx-vol", Math.round((tts.sfx_volume ?? 0.7) * 100), "%");
     $("cfg-tts-mute").checked = Boolean(tts.mute);
 
     if ($("cfg-ptt-enabled")) $("cfg-ptt-enabled").checked = ctrl.ptt_enabled !== false;
@@ -131,8 +135,11 @@
         ...(currentConfig?.tts || {}),
         engine: ($("cfg-tts-voice")?.value || "edge_tts|zh-CN-XiaoyiNeural").split("|")[0],
         voice_name: ($("cfg-tts-voice")?.value || "edge_tts|zh-CN-XiaoyiNeural").split("|")[1] || "zh-CN-XiaoyiNeural",
+        voice_fx: $("cfg-tts-fx")?.value || "titan_v2",
         voice_rate: Number($("cfg-tts-rate").value) || 190,
         voice_volume: Number($("cfg-tts-vol").value) / 100.0,
+        sfx_enabled: $("cfg-sfx-enabled") ? $("cfg-sfx-enabled").checked : true,
+        sfx_volume: $("cfg-sfx-vol") ? Number($("cfg-sfx-vol").value) / 100.0 : 0.7,
         mute: $("cfg-tts-mute").checked,
       },
       alert_thresholds: {
@@ -149,6 +156,7 @@
         slow_refresh_ms: Number($("cfg-slow-ms")?.value || 800),
         urgent_health_interrupt: $("cfg-urgent-hp") ? $("cfg-urgent-hp").checked : true,
         suit_mode: $("cfg-suit-mode")?.value || "flight_suit",
+        quantum_drive: $("cfg-qt-drive")?.value || "auto",
         enable_landing_callouts: $("cfg-en-landing").checked,
         enable_shield_alerts: $("cfg-en-shield").checked,
         enable_fuel_alerts: $("cfg-en-fuel").checked,
@@ -207,6 +215,7 @@
       ["cfg-slow-ms", "lbl-slow-ms", " ms"],
       ["cfg-tts-rate", "lbl-tts-rate", ""],
       ["cfg-tts-vol", "lbl-tts-vol", "%"],
+      ["cfg-sfx-vol", "lbl-sfx-vol", "%"],
     ];
 
     sliderPairs.forEach(([id, lblId, suffix]) => {
@@ -221,9 +230,9 @@
     const directIds = [
       "cfg-host", "cfg-port", "cfg-passphrase",
       "cfg-en-landing", "cfg-en-shield", "cfg-en-fuel", "cfg-en-vitals", "cfg-en-warnlights", "cfg-en-cm",
-      "cfg-urgent-hp", "cfg-suit-mode",
+      "cfg-urgent-hp", "cfg-suit-mode", "cfg-qt-drive",
       "cfg-landing-nodes", "cfg-ds-key", "cfg-ds-url", "cfg-ds-model", "cfg-offline-fallback",
-      "cfg-persona", "cfg-tts-voice", "cfg-tts-mute",
+      "cfg-persona", "cfg-tts-voice", "cfg-tts-fx", "cfg-tts-mute", "cfg-sfx-enabled",
       "cfg-ptt-enabled", "cfg-ptt", "cfg-whisper-model", "cfg-mic-device",
       "cfg-pip-wpn", "cfg-pip-thr", "cfg-pip-shd", "cfg-pip-rst",
       "cfg-pip-wpn-max", "cfg-pip-thr-max", "cfg-pip-shd-max",
@@ -380,7 +389,10 @@
       const fuel = s.fuel || {};
       const h2 = Math.max(0, Math.min(100, Number(fuel.hydrogen_pct ?? 0)));
       const qt = Math.max(0, Math.min(100, Number(fuel.quantum_pct ?? 0)));
-      $("val-h2").textContent = `${h2.toFixed(0)}%`;
+      const h2Eta = fuel.h2_eta_s != null && fuel.h2_eta_s > 0
+        ? ` · 约${Math.floor(fuel.h2_eta_s / 60) > 0 ? `${Math.floor(fuel.h2_eta_s / 60)}分${Math.round(fuel.h2_eta_s % 60)}秒` : `${Math.round(fuel.h2_eta_s)}秒`}`
+        : "";
+      $("val-h2").textContent = `${h2.toFixed(0)}%${h2Eta}`;
       $("bar-h2").style.width = `${h2}%`;
 
       const uecEl = $("val-uec");
@@ -431,10 +443,15 @@
     }
 
     const vit = s.vitals || {};
-    $("val-health").textContent = `${Math.round(vit.health_pct ?? 0)}%`;
-    $("val-oxygen").textContent = `${Math.round(vit.oxygen_pct ?? 0)}%`;
-    $("val-hr").textContent = `${Math.round(vit.heart_rate ?? 0)} BPM`;
-    $("val-g").textContent = `${Number(vit.g_force ?? 0).toFixed(2)} G`;
+    const fmtMin = (sec) => {
+      if (sec == null || sec <= 0) return "";
+      const mins = Math.max(1, Math.round(sec / 60));
+      return mins >= 60 ? ` · ~${Math.floor(mins / 60)}h${mins % 60}m` : ` · ~${mins}m`;
+    };
+    if ($("val-btemp")) $("val-btemp").textContent = vit.body_temp_c != null ? `${Number(vit.body_temp_c).toFixed(1)}°C` : "--";
+    if ($("val-hunger")) $("val-hunger").textContent = vit.hunger_pct != null ? `${Math.round(vit.hunger_pct)}%${fmtMin(vit.hunger_eta_s)}` : "--";
+    if ($("val-thirst")) $("val-thirst").textContent = vit.thirst_pct != null ? `${Math.round(vit.thirst_pct)}%${fmtMin(vit.thirst_eta_s)}` : "--";
+    if ($("val-g")) $("val-g").textContent = `${Number(vit.g_force ?? 0).toFixed(2)} G`;
 
     const warnBar = $("warnings-bar");
     const warns = Array.isArray(s.warnings) ? s.warnings : [];
@@ -533,6 +550,14 @@
     };
     $("btn-test-tts").addEventListener("click", runTtsTest);
     $("btn-test-tts-quick").addEventListener("click", runTtsTest);
+    document.querySelectorAll("[data-sfx]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const api = getApi();
+        if (!api || !api.test_sfx) return;
+        await api.save_config(collectConfig());
+        await api.test_sfx(btn.dataset.sfx);
+      });
+    });
 
     $("btn-test-ds").addEventListener("click", async () => {
       const api = getApi();
@@ -603,7 +628,19 @@
       $("app-version").textContent = `v${meta.version}`;
       $("about-meta").textContent = `版本 v${meta.version} | 配置文件: ${meta.config_path}`;
     }
-    if (cfg) populateConfig(cfg);
+    if (meta?.soft_v2) {
+      const voice = $("cfg-tts-voice");
+      const fx = $("cfg-tts-fx");
+      voice.prepend(new Option("低电音 V2 · 本地舰载男声", "soft_v2|soft_v2"));
+      const syncEffect = () => {
+        fx.disabled = voice.value === "soft_v2|soft_v2";
+        if (fx.disabled) fx.value = "none";
+      };
+      voice.addEventListener("change", syncEffect);
+      if (cfg) populateConfig(cfg);
+      syncEffect();
+      if (fx.disabled) $("tts-test-text").value = "欢迎回来，指挥官。当前位于尼克斯一号，护盾正常。室外温度二十一摄氏度，大气可呼吸。注意，前方地势升高，请拉起。";
+    } else if (cfg) populateConfig(cfg);
 
     let polling = false;
     let lastAlt = null;

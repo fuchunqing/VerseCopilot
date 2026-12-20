@@ -1,11 +1,19 @@
-VerseCopilot — 星际公民 5.0 独立 AI 语音副驾（绿色免安装版）
-====================================================================
-声明：非官方独立社区开源工具，非商业用途。
-合规红线：绝不包含任何自动开火、自动放反制弹药或绕过玩家控制的战斗自动化逻辑。
+VerseCopilot v0.1.2  |  Star Citizen 5.0  |  Windows x64
 
-快速上手：
-1. 在星际公民 5.0 游戏内 Settings -> Comms 开启 Telemetry 并复制 Passphrase。
-2. 双击运行 VerseCopilot.exe（无黑框控制台）。
-3. 在「舰桥总览」填入 Passphrase，点击「连接实盘 (Live)」。
-4. （可选）在「AI 大脑与音色」填入 DeepSeek API Key，即可启用自由语音对话；不填也可正常使用全部本地播报与 60+ 语音控船指令。
-5. 默认按住键盘 V 键（可在「控船与按键」页改为鼠标侧键或其他键）说话，松开自动识别执行。
+非官方、非商业的社区开源工具，与 Cloud Imperium Games 无隶属关系。
+1. 完整解压后运行 VerseCopilot.exe，可先用 Mock 试听中文播报。
+2. 在游戏 Settings → Comms 开启 Telemetry，复制 Passphrase。
+3. 在舰桥总览填入口令，点击连接实盘（Live）。请勿分享使用过的 config.json。
+4. 默认按住 V 提问，松开后识别。首次使用可能需要下载识别模型。
+5. 基础播报无需 API Key。在线语音合成需要联网。低电音 V2 引擎需另装。
+飞行由玩家操作。请先核对游戏键位。升级前请备份已有配置。
+
+Unofficial, non-commercial community software independent of Cloud Imperium Games.
+Extract the full archive and run VerseCopilot.exe. Start with Mock to hear Chinese
+callouts. For Live, enable Telemetry in Settings → Comms and enter your passphrase
+in the bridge dashboard. Keep config.json private. Back up settings before upgrading.
+Hold V to ask a question. First use may download a speech recognition model.
+Basic callouts require no API key. Online speech needs internet access.
+The optional SoftVoice engine is not included.
+
+https://github.com/fuchunqing/VerseCopilot

@@ -1,75 +1,96 @@
-# VerseCopilot — 星际公民 5.0 中文语音播报
+# VerseCopilot
 
-> **声明**：非官方独立社区开源工具，非商业用途，与 Cloud Imperium Games (CIG) 无隶属关系。  
-> 读取游戏遥测数据，用中文播报当前位置、载具和环境信息。飞行操作由玩家完成。
+**星际公民 5.0 中文语音播报**　·　Windows x64　·　v0.1.2
 
-## 功能亮点 (v0.1.0)
+[下载 Windows 版](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.1.2) · [更新公告](docs/RELEASE_v0.1.2.md) · [English](#english) · [MIT](LICENSE)
 
-- **官方 5.0 gRPC 遥测全量接入**：20Hz 实时流、断线自动重连、无游戏 Mock 模拟模式。
-- **快通道本地零延迟告警 & 三级优先级语音队列**：
-  - 紧急告警（生命/血氧、导弹、受击、碰撞拉起、黑视/红视过载、船体严重受损、战斗/量子模式切换、已安全着陆）最高优先级即时插队打断，且不丢失后续普通播报。
-  - Edge 神经网络中文语音（支持多音色切换、试听与本地缓存）+ Windows SAPI5 离线兜底；支持罗马数字（如 `Nyx I / II`、`Mk II`）自然转读。
-  - 完整飞行播报：上线位置与环境播报、长按 `Y` 离座室外环境播报、短/长距离量子跃迁分级播报、阶梯喊高与勾股俯冲撞地预警、停机坪修复/加油/补给完成播报、追踪任务/进度/赏金到账/犯罪等级播报。
-- **中文语音查询与可选对话**
-  - 全局免钩子 PTT 按键说话（支持键盘及鼠标侧键）+ 本地 Faster-Whisper 语音识别 + DeepSeek OpenAI 兼容对话。
-  - 零延迟本地语音问答：随时查询位置/室外环境、航向/海拔/加力、任务简报/余额/犯罪等级、饥饿/口渴/体温、武器/舱门/飞控、帧率/延迟。
-- **mobiGlas 暗黑科幻风桌面界面**：基于 PyWebView 构建，无黑框控制台，支持一键打包绿色免安装 `.exe`。
+高速飞向着陆区时，什么时候该减速？跃迁到目的地后，燃料还够返程吗？VerseCopilot 读取游戏遥测，用中文播报这些信息。
 
-## 快速开始
+**v0.1.2 新增**　进近时根据预计刹停距离提前提醒减速。步行穿过气闸时，语音会区分进入和离开加压空间。
 
-### 方式一：绿色免安装版（推荐）
-1. 从 GitHub Releases 或百度网盘下载 `VerseCopilot-v0.1.0-win64.zip` 并解压：
-   - **百度网盘下载**：`【上传后在此填入百度网盘分享链接与提取码】`
-2. 在星际公民 5.0 游戏内 `Settings -> Comms` 开启 Telemetry，复制 `Passphrase`。
-3. 双击运行 `VerseCopilot.exe`，在「舰桥总览」填入 Passphrase 点击 **连接实盘 (Live)**。
-4. （可选）在「AI 大脑与音色」填入 DeepSeek API Key 开启自由对话。
+> 免费开源的非官方社区项目，非商业用途，与 Cloud Imperium Games（CIG）无隶属关系。飞行由玩家操作，不提供自动开火、自动投放反制弹药等战斗自动化功能。
 
-### 方式二：源码运行
+## 第一次使用
+
+1. 在 [v0.1.2 下载页](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.1.2) 的 **Assets** 中选择 **VerseCopilot-v0.1.2-win64.zip**。完整解压到可写目录，运行 `VerseCopilot.exe`。
+2. **先试听**　没有启动游戏时，选「启动模拟（Mock）」查看仪表。在「AI 大脑与音色」里试听或更换音色。
+3. **连接游戏**　在游戏的 Settings → Comms 中开启 Telemetry。复制 Passphrase，粘贴到「舰桥总览」，点击「连接实盘（Live）」。默认端口为 `2942`。
+4. **按住说话**　默认按住 `V` 提问，例如“刹停距离是多少？”松开后识别。首次使用 Faster-Whisper 可能需要联网下载识别模型。
+
+升级时先退出旧版，再解压到新目录。保留原有 `config.json`，按需迁移设置。请勿公开口令、API Key 或使用过的配置文件。
+
+## 飞行途中能听到什么
+
+| 场景 | 播报与提示 |
+| --- | --- |
+| 登舰与气闸 | 加压空间切换、维生系统、温差、气压、重力和大气状况，舱内高温提醒 |
+| 巡航与跃迁 | 目标距离、航程时间、预计耗油、返程余量及氢燃料续航 |
+| 进近与着陆 | 提前减速提醒、高度倒数、下降过快、拉起、起飞后下沉、起落架状态和接地提示 |
+| 船员与载具 | 生命体征、过载、护盾、武器组状态和反制弹药库存 |
+| 任务与补给 | 追踪任务、报酬到账、维修、加油和补给完成提示 |
+
+播报基于游戏遥测。燃料、耗时、刹停距离等预测受船型、改装和数据质量影响。紧急告警优先于普通播报。
+
+## 音色与数据
+
+- **公开版**默认使用在线 Edge TTS 晓伊与钛核 V2 滤镜。新文本需联网合成，已缓存的语音可复用。在线合成不可用时尝试 Windows SAPI5。
+- **低电音 V2** 需要另外安装本地 SoftVoice 引擎。下载包不包含该引擎、参考录音、预生成语音或个人音色模型。
+- **可选对话**需要自行配置 DeepSeek 或兼容接口。基础播报无需 API Key。使用在线服务时，相关文本会发送给服务商。
+- **玩家指令**可触发支持的游戏动作，部分操作使用系统模拟按键。请先核对按键绑定。
+
+## English
+
+**Chinese voice callouts for Star Citizen 5.0** · Windows x64
+
+VerseCopilot is a free, open-source, non-commercial community project. It is unofficial and independent of Cloud Imperium Games. You remain in control of the ship. It does not automate combat, firing or countermeasures.
+
+**New in v0.1.2** · Get an early braking cue on fast approaches and hear when you enter or leave a pressurized area.
+
+1. Download **VerseCopilot-v0.1.2-win64.zip** from [Releases](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.1.2), extract the entire archive and launch `VerseCopilot.exe`.
+2. Try **Mock** for a preview. For **Live**, enable Telemetry under Settings → Comms, then paste the passphrase into the bridge dashboard. The default port is `2942`.
+3. Hold `V` to ask a question and release to submit. Local recognition may download a model on first use. Review key bindings before using pilot commands. Some commands send simulated keystrokes.
+
+Hear approach warnings, altitude callouts, environmental briefings, shield status and mission updates. Check estimated jump time and return fuel before departure. Estimates depend on telemetry and ship configuration.
+
+The interface and built-in callouts are primarily Chinese. Selecting a different voice does not translate the text. Edge TTS sends text online and caches speech locally. Windows SAPI5 provides a fallback. Optional AI chat requires your own API key. The download excludes the optional SoftVoice engine, reference recordings and personal voice models. Keep your keys and configuration private.
+
+[Detailed release notes](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.1.2) · [Changelog](CHANGELOG.md)
+
+## 源码与构建 · Development
+
+在项目根目录运行以下命令。仅在配置不存在时复制模板。
+Run from the repository root. The setup command preserves existing settings.
+
 ```powershell
-copy config.example.json config.json
+if (!(Test-Path config.json)) { Copy-Item config.example.json config.json }
 py -3 -m pip install -r requirements.txt
 py -3 main.py
 ```
 
-### 一键打包双版本（脱敏发布版 + 个人自用版）
-```powershell
-powershell -ExecutionPolicy Bypass -File build\build_exe.ps1 -Version 0.1.0
-```
-- 脱敏发布版与网盘压缩包输出至 `releases\v0.1.0\` 与 `releases\VerseCopilot-v0.1.0-win64.zip`
-- 个人自用版同步输出至 `personal\`（保留本地 `config.json` 与缓存）
+退出程序后再打包，避免可执行文件被占用。
+Close the application before building. The build refreshes the portable ZIP and the personal executable.
 
-## 测试
 ```powershell
-py -3 -m unittest discover -s tests -v
+py -3 -m unittest discover -s tests
+node --check ui/app.js
+powershell -ExecutionPolicy Bypass -File build\build_exe.ps1 -Version 0.1.2
 ```
 
-## 支持作者（完全自愿）
+- `releases/VerseCopilot-v0.1.2-win64.zip` — 对外发布包 · Public build
+- `personal/` — 自用目录，请勿分享 · Private installation
 
-本项目为**免费开源社区工具，非商业用途**，全部功能均无任何付费限制。  
-如果 VerseCopilot 让你在星际公民 5.0 的飞行更有沉浸感，欢迎随缘请作者喝杯咖啡；不赞赏也完全不影响任何功能与后续更新！
+## 后续计划 · Roadmap
 
-| 微信赞赏 | 支付宝赞赏 |
+计划探索可配置的语音合成接口和中英文播报包。具体功能与时间尚未确定。
+
+Configurable speech providers and bilingual callout packs are under consideration for a future release.
+
+## 自愿赞赏 · Support
+
+如果这些播报让你的飞行更轻松，欢迎请作者喝杯咖啡。赞赏完全自愿，所有功能免费开放。
+
+If the callouts help on your flights, you’re welcome to buy the developer a coffee. Donations are optional and unlock no extra features.
+
+| 微信支付 · WeChat Pay | 支付宝 · Alipay |
 | :---: | :---: |
-| ![微信收款码](docs/donate/wechat.png) | ![支付宝收款码](docs/donate/alipay.png) |
-
----
-
-## English Overview (For International Pilots)
-
-**VerseCopilot** is a free, open-source, community-made **AI Voice Co-Pilot** desktop app for **Star Citizen 5.0**, built exclusively on the official CIG Telemetry gRPC API.
-
-> **Disclaimer & Compliance**: Unofficial independent community open-source tool, non-commercial use, not affiliated with Cloud Imperium Games (CIG). Zero memory reading, zero game file modification, and strictly **NO automated combat actions** (no auto-fire, no auto-countermeasures). All non-combat ship actions require explicit pilot voice/command initiation.
-
-### Key Features
-- **Official SC 5.0 20Hz Telemetry gRPC** with auto-reconnect and built-in Mock mode.
-- **3-Tier Priority Voice Queue**: Urgent warnings (health, missiles, hits, GPWS pull-up, G-LOC blackout/redout, severe hull damage, SCM/NAV mode switch, touchdown) preempt immediately without dropping queued normal callouts.
-- **60+ Non-Combat Voice Controls**: Global hook-free PTT (`V` / mouse side buttons) + local Faster-Whisper STT + optional DeepSeek / OpenAI-compatible AI.
-- **Full Flight, Environment & Contract Briefings**: Online & leave-seat planetary environment, short/long quantum jump callouts, gear-down altitude callouts & GPWS, pad repair/refuel/restock completion, tracked contract & aUEC payouts.
-
-### Want an English Voice Co-Pilot? (Easy 2-Minute Customization)
-The default v0.1.0 callouts are in Chinese, and adapting it to English (or any other language) is super easy:
-1. **Switch TTS Voice**: Set `tts.voice_name` in `config.json` (or the UI) to any Edge Neural English voice such as `en-US-AriaNeural`, `en-US-GuyNeural`, or `en-GB-SoniaNeural`.
-2. **Switch AI Persona**: Change `persona_prompt` in the UI to English. Faster-Whisper automatically recognizes English speech out of the box.
-3. **Translate Callouts with AI**: All local alert & action voice lines live cleanly in `core/fast_alerts.py` and `core/actions.py`. You can ask any AI assistant to translate those strings into English (or your preferred language) and run `py -3 main.py` or rebuild the `.exe` via `build\build_exe.ps1`!
-
-
+| <img src="docs/donate/wechat.png" width="200" alt="微信赞赏二维码"> | <img src="docs/donate/alipay.png" width="200" alt="支付宝赞赏二维码"> |

@@ -259,9 +259,14 @@ def normalize_frame(frame, contract_cache=None):
             snap["speed_mps"] = _number(instruments.speed)
             vsi = _number(instruments.vertical_speed_indicator)
             snap["vertical_speed_mps"] = vsi
-            # Pythagorean dive decomposition + GPWS stopping distance (3G = 30 m/s^2, 1.2s reaction margin)
+            # Gravity-adjusted Pythagorean dive decomposition + GPWS stopping distance
             alt = snap["altitude_m"]
             spd = snap["speed_mps"]
+            grav_g = snap["environment"].get("gravity_g")
+            grav_a = max(0.0, grav_g) * 9.81 if grav_g is not None else 9.81
+            brake_a = max(8.0, 35.0 - grav_a)
+            if spd is not None and spd > 1.0 and snap["is_landed"] is not True:
+                snap["braking_distance_m"] = round((spd * spd) / (2.0 * brake_a) + spd * 1.2, 1)
             if alt is not None and vsi is not None and vsi < -1.0 and snap["is_landed"] is not True:
                 v_down = -vsi
                 eff_spd = max(spd or v_down, v_down)
@@ -269,10 +274,10 @@ def normalize_frame(frame, contract_cache=None):
                 snap["dive_angle_deg"] = round(math.degrees(math.asin(ratio)), 1)
                 tti = alt / v_down
                 snap["tti_seconds"] = round(tti, 1)
-                brake_a = 30.0
                 stop_h = (v_down * v_down) / (2.0 * brake_a) + v_down * 1.2
                 slant_dist = alt / ratio if ratio > 0.05 else alt
                 stop_slant = (eff_spd * eff_spd) / (2.0 * brake_a) + eff_spd * 1.2
+                snap["braking_distance_m"] = round(stop_slant, 1)
                 if alt > 4.0 and v_down >= 15.0:
                     if alt <= stop_h or slant_dist <= stop_slant or tti <= 4.0:
                         snap["impact_risk"] = "pull_up"

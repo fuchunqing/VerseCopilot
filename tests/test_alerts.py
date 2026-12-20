@@ -41,7 +41,7 @@ class AlertTests(unittest.TestCase):
         state = {"fuel": {"hydrogen_pct": 25, "quantum_pct": 19},
                  "vitals": {"health_pct": 20, "oxygen_pct": 80, "heart_rate": 170, "g_force": -7},
                  "countermeasures": {"flares": 0, "noise": 5}, "warnings": ["MISL_CRITICAL"]}
-        alerts = FastAlerts()
+        alerts = FastAlerts({"enable_heart_rate_alerts": True})
         with patch("core.actions.ActionController.trigger") as trigger:
             self.assertEqual(len(alerts.evaluate(state, now=100)), 9)
             self.assertFalse(alerts.evaluate(state, now=101))
@@ -230,13 +230,39 @@ class AlertTests(unittest.TestCase):
             "is_landed": False, "altitude_m": 25, "vertical_speed_mps": -3.0,
             "impact_risk": "safe", "tti_seconds": 8.3,
         }, now=0), [])
+        # Gear down at capped -29 m/s descend rate with plenty of altitude -> no false SINK_RATE!
+        self.assertEqual(alerts.evaluate({
+            "is_landed": False, "landing_gear_down": True, "altitude_m": 150,
+            "vertical_speed_mps": -29.0, "impact_risk": "caution", "tti_seconds": 5.2,
+        }, now=0.0), [])
+        self.assertEqual(alerts.evaluate({
+            "is_landed": False, "landing_gear_down": True, "altitude_m": 135,
+            "vertical_speed_mps": -29.0, "impact_risk": "caution", "tti_seconds": 4.7,
+        }, now=0.8), [])
+        # Brief 0.2s tap descent -> ignored by 0.6s debounce
+        self.assertEqual(alerts.evaluate({
+            "is_landed": False, "landing_gear_down": False, "altitude_m": 140,
+            "vertical_speed_mps": -30.0, "impact_risk": "caution", "tti_seconds": 4.6,
+        }, now=2.0), [])
         # Steep high-speed dive -> immediate PULL_UP warning
         msgs = alerts.evaluate({
             "is_landed": False, "altitude_m": 120, "vertical_speed_mps": -50.0,
             "impact_risk": "pull_up", "tti_seconds": 2.4,
-        }, now=1)
+        }, now=3.0)
         self.assertEqual(msgs, ["警告，下降过快，立即拉起！预计2秒撞地！"])
         self.assertIn("PULL_UP", alerts.warnings)
+        # EGPWS Mode 4: Too Low, Gear! (descending below 70m with gear retracted)
+        m_gear = alerts.evaluate({
+            "mode": "live", "is_landed": False, "landing_gear_down": False,
+            "altitude_m": 45, "vertical_speed_mps": -5.0, "impact_risk": "safe",
+        }, now=12.0)
+        self.assertIn("高度过低，请放下起落架！", m_gear)
+        # EGPWS Mode 3: Don't Sink! (sinking shortly after takeoff)
+        alerts2 = FastAlerts({"cooldown_seconds": 1})
+        alerts2.evaluate({"mode": "live", "is_landed": True, "altitude_m": 1.0}, now=0.0)
+        alerts2.evaluate({"mode": "live", "is_landed": False, "altitude_m": 25.0, "vertical_speed_mps": 8.0}, now=2.0)
+        m_sink = alerts2.evaluate({"mode": "live", "is_landed": False, "altitude_m": 20.0, "vertical_speed_mps": -8.0}, now=5.0)
+        self.assertIn("警告，不要下沉！", m_sink)
 
     def test_manual_keybind_gear_and_lights_announcements(self):
         alerts = FastAlerts({"cooldown_seconds": 1})
@@ -294,18 +320,32 @@ class AlertTests(unittest.TestCase):
         m_land = alerts.evaluate({"mode": "live", "is_landed": True, "altitude_m": 1.8}, now=2)
         self.assertEqual(m_land, ["已安全着陆。"])
         # Liftoff -> announces 已离地升空
-        m_lift = alerts.evaluate({"mode": "live", "is_landed": False, "altitude_m": 3.5}, now=10)
+        m_lift = alerts.evaluate({"mode": "live", "is_landed": False, "altitude_m": 3.5, "location_name": "Seraphim Station"}, now=10)
         self.assertEqual(m_lift, ["已离地升空。"])
-        # Leaving seat (hold Y) announces location & outside environment; entering seat stays silent
+        # First time sitting in cockpit at a station -> triggers preflight gear check once + welcome
+        m_seat1 = alerts.evaluate({"mode": "live", "entered_seat": True, "location_name": "Seraphim Station"}, now=12)
+        self.assertIn("请检查补给品，弹药、医疗枪、牵引枪和打捞装置已准备就绪。", m_seat1)
+        self.assertIn("指挥官，检测到已登舰，飞船维生系统正在工作。", m_seat1)
+        # Second time sitting in cockpit without dying -> gear check stays silent
+        m_seat2 = alerts.evaluate({"mode": "live", "entered_seat": True, "location_name": "Seraphim Station"}, now=15)
+        self.assertNotIn("请检查补给品，弹药、医疗枪、牵引枪和打捞装置已准备就绪。", m_seat2)
+        # After death/respawn -> skips gear check at surface outpost, triggers once back at a station
+        alerts.evaluate({"mode": "live", "actor_respawned": True, "location_name": "Shubin Mining Facility"}, now=17)
+        m_outpost = alerts.evaluate({"mode": "live", "entered_seat": True, "location_name": "Shubin Mining Facility"}, now=18)
+        self.assertNotIn("请检查补给品，弹药、医疗枪、牵引枪和打捞装置已准备就绪。", m_outpost)
+        m_after_die = alerts.evaluate({"mode": "live", "entered_seat": True, "location_name": "Everus Harbor"}, now=22)
+        self.assertIn("请检查补给品，弹药、医疗枪、牵引枪和打捞装置已准备就绪。", m_after_die)
+        # Leaving seat (hold Y) announces location & outside environment; entering seat welcomes with cabin temp
         m_env = alerts.evaluate({
             "mode": "live", "left_seat": True, "location_name": "列夫斯基",
             "environment": {"temperature_c": -22.3, "gravity_g": 0.35, "breathable": False, "radiation": 0.0},
         }, now=20)
         self.assertEqual(m_env, ["已离开驾驶座，当前位于列夫斯基，室外零下22度，重力0.35G，不可直接呼吸，请保持头盔密闭。"])
-        self.assertEqual(alerts.evaluate({
+        m_reboard = alerts.evaluate({
             "mode": "live", "entered_seat": True, "location_name": "列夫斯基",
-            "environment": {"temperature_c": -22.3, "breathable": False},
-        }, now=30), [])
+            "environment": {"temperature_c": 21.0, "breathable": True},
+        }, now=32)
+        self.assertEqual(m_reboard, ["指挥官，检测到已登舰，飞船维生系统正在工作，舱内21度。"])
 
     def test_engines_off_suppresses_fuel_and_thruster_false_alerts(self):
         alerts = FastAlerts({"cooldown_seconds": 8})
@@ -351,19 +391,96 @@ class AlertTests(unittest.TestCase):
         self.assertEqual(alerts.evaluate({"vitals": {"g_force": -6.5}}, now=10.0), ["负过载警告，注意红视，立即松杆！"])
 
     def test_suit_mode_g_thresholds_and_silent(self):
-        # Flight suit tolerates 7.5G maneuvering without nagging; warns near blackout (>=8.0G sustained 2.8s)
+        # Flight suit tolerates 6.0G maneuvering without building G-LOC strain; accumulates at 8.5G
         fs = FastAlerts({"suit_mode": "flight_suit", "cooldown_seconds": 5})
-        self.assertEqual(fs.evaluate({"vitals": {"g_force": 7.5}}, now=0), [])
-        self.assertEqual(fs.evaluate({"vitals": {"g_force": 7.5}}, now=4), [])
-        self.assertEqual(fs.evaluate({"vitals": {"g_force": 8.5}}, now=5), [])
-        self.assertEqual(fs.evaluate({"vitals": {"g_force": 8.5}}, now=8.0), ["高过载警告，注意黑视，立即松杆！"])
-        # Combat armor warns at 6.8G sustained 2.0s
+        self.assertEqual(fs.evaluate({"vitals": {"g_force": 6.0}}, now=0.0), [])
+        self.assertEqual(fs.evaluate({"vitals": {"g_force": 6.0}}, now=1.0), [])
+        self.assertEqual(fs.evaluate({"vitals": {"g_force": 8.5}}, now=2.0), [])
+        self.assertEqual(fs.evaluate({"vitals": {"g_force": 8.5}}, now=3.0), ["高过载警告，注意黑视，立即松杆！"])
+        # Combat armor accumulates faster at 6.8G
         ca = FastAlerts({"suit_mode": "combat_armor", "cooldown_seconds": 5})
-        self.assertEqual(ca.evaluate({"vitals": {"g_force": 6.8}}, now=0), [])
-        self.assertEqual(ca.evaluate({"vitals": {"g_force": 6.8}}, now=2.2), ["高过载警告，注意黑视，立即松杆！"])
+        self.assertEqual(ca.evaluate({"vitals": {"g_force": 6.8}}, now=0.0), [])
+        self.assertEqual(ca.evaluate({"vitals": {"g_force": 6.8}}, now=0.9), [])
+        self.assertEqual(ca.evaluate({"vitals": {"g_force": 6.8}}, now=1.8), ["高过载警告，注意黑视，立即松杆！"])
         # Silent G mode never nags
         sg = FastAlerts({"suit_mode": "silent_g", "cooldown_seconds": 5})
-        self.assertEqual(sg.evaluate({"vitals": {"g_force": 12.0}}, now=0), [])
+        self.assertEqual(sg.evaluate({"vitals": {"g_force": 12.0}}, now=0.0), [])
+
+    def test_predictive_features_atmo_h2_eta_shield_breach_and_overtime(self):
+        alerts = FastAlerts({"cooldown_seconds": 1})
+        # 1. Atmospheric entry & exit
+        self.assertEqual(alerts.evaluate({"mode": "live", "is_landed": False, "environment": {"atmo_density": 0.0}}, now=0), [])
+        self.assertIn("正在进入星球大气层，空速正在下降。", alerts.evaluate({"mode": "live", "is_landed": False, "environment": {"atmo_density": 0.12}}, now=2))
+        self.assertIn("已脱离大气层，进入太空环境。", alerts.evaluate({"mode": "live", "is_landed": False, "environment": {"atmo_density": 0.001}}, now=5))
+        # 2. Hydrogen endurance ETA prediction (<3 min remaining)
+        alerts.evaluate({"mode": "live", "is_landed": False, "engines_powered": True, "fuel": {"hydrogen_pct": 40.0}}, now=10)
+        m_h2 = alerts.evaluate({"mode": "live", "is_landed": False, "engines_powered": True, "fuel": {"hydrogen_pct": 35.0}}, now=16)
+        self.assertTrue(any("氢燃料预计还能飞行" in m for m in m_h2))
+        # 3. Multi-face shield breach countdown & safe side recommendation
+        alerts.evaluate({"mode": "live", "shields_powered": True, "shields": {"front": 40.0, "back": 100.0, "left": 100.0, "right": 100.0, "avg": 85.0}}, now=20)
+        m_sh = alerts.evaluate({"mode": "live", "shields_powered": True, "shields": {"front": 25.0, "back": 100.0, "left": 100.0, "right": 100.0, "avg": 81.2}}, now=21.5)
+        self.assertTrue(any("前盾预计" in m and "击穿" in m for m in m_sh))
+        # 4. Quantum ETA vs contract overtime warning
+        alerts.evaluate({"mode": "live", "master_mode": "navigation", "quantum_state": "idle"}, now=30)
+        m_qt = alerts.evaluate({
+            "mode": "live", "master_mode": "navigation", "quantum_state": "traveling",
+            "quantum_destination": "MicroTech", "quantum_eta_s": 120.0,
+            "contract": {"id": "c1", "title": "Urgent", "remaining_s": 90.0},
+        }, now=31)
+        self.assertIn("注意，预计跃迁抵达时间将超出当前任务剩余时限！", m_qt)
+        # 5. Touchdown hazard pre-warning in unbreathable freezing environment
+        alerts.evaluate({"mode": "live", "is_landed": False}, now=40)
+        m_td = alerts.evaluate({
+            "mode": "live", "is_landed": True,
+            "environment": {"breathable": False, "temperature_c": -85.0, "radiation": 0.0},
+        }, now=42)
+        self.assertTrue(any("已安全着陆" in m and "出舱前请检查头盔" in m for m in m_td))
+        # 6. Hunger & thirst endurance ETA calculation
+        v_start = {"hunger_pct": 24.0, "thirst_pct": 22.0}
+        alerts.evaluate({"mode": "live", "vitals": v_start}, now=100)
+        v_later = {"hunger_pct": 22.0, "thirst_pct": 20.0}
+        m_vit = alerts.evaluate({"mode": "live", "vitals": v_later}, now=160)
+        self.assertIn("hunger_eta_s", v_later)
+        self.assertIn("thirst_eta_s", v_later)
+        self.assertTrue(any("预计还能坚持约11分钟" in m for m in m_vit))
+        # 7. Quantum fuel burn learning & pre-jump lock estimation
+        alerts.evaluate({"mode": "live", "ship_name": "L-22", "master_mode": "navigation", "quantum_state": "idle", "fuel": {"quantum_pct": 80.0}}, now=200)
+        alerts.evaluate({
+            "mode": "live", "ship_name": "L-22", "master_mode": "navigation", "quantum_state": "traveling",
+            "quantum_destination": "Hurston", "quantum_eta_s": 60.0, "quantum_dist_m": 20_000_000_000,
+            "fuel": {"quantum_pct": 80.0},
+        }, now=202)
+        alerts.evaluate({
+            "mode": "live", "ship_name": "L-22", "master_mode": "navigation", "quantum_state": "cooldown",
+            "location_name": "Hurston", "fuel": {"quantum_pct": 60.0},
+        }, now=262)
+        m_lock = alerts.evaluate({
+            "mode": "live", "ship_name": "L-22", "master_mode": "navigation", "quantum_state": "aligning",
+            "quantum_destination": "MicroTech", "quantum_spool_pct": 100, "quantum_cal_pct": 100,
+            "quantum_eta_s": 60.0, "quantum_dist_m": 20_000_000_000, "fuel": {"quantum_pct": 60.0},
+        }, now=270)
+        self.assertTrue(any("跃迁已锁定，目的地 MicroTech" in m and "预计消耗约20%量子燃料" in m and "抵达后剩余约40%" in m for m in m_lock))
+        # 8. Pre-jump star-map distance estimation when game hasn't emitted dist_m/eta_s yet
+        alerts2 = FastAlerts({"cooldown_seconds": 1})
+        m_pre = alerts2.evaluate({
+            "mode": "live", "ship_name": "Kruger L-22 Alpha Wolf",
+            "location_path": "Stanton · Crusader · Seraphim Station",
+            "master_mode": "navigation", "quantum_state": "idle",
+            "quantum_destination": "Hurston", "quantum_spool_pct": 100, "quantum_cal_pct": 100,
+            "quantum_eta_s": None, "quantum_dist_m": None,
+            "fuel": {"quantum_pct": 85.0},
+        }, now=10)
+        self.assertTrue(any("估算距离约" in m and "预计" in m and "预计消耗约" in m and "抵达后剩余约" in m for m in m_pre))
+        # Cross-system jump exceeding tank -> warns insufficient fuel!
+        m_insuff = alerts2.evaluate({
+            "mode": "live", "ship_name": "Kruger L-22 Alpha Wolf",
+            "location_path": "Stanton · Crusader · Seraphim Station",
+            "master_mode": "navigation", "quantum_state": "idle",
+            "quantum_destination": "MicroTech", "quantum_spool_pct": 100, "quantum_cal_pct": 100,
+            "quantum_eta_s": None, "quantum_dist_m": None,
+            "fuel": {"quantum_pct": 85.0},
+        }, now=15)
+        self.assertTrue(any("估算距离约" in m and "可能不足" in m for m in m_insuff))
 
     def test_repair_refuel_and_restock_announcements(self):
         alerts = FastAlerts({"cooldown_seconds": 5, "countermeasure_low_count": 2})
@@ -396,7 +513,7 @@ class AlertTests(unittest.TestCase):
         }, now=0.3)
         self.assertEqual(
             msgs,
-            ["副驾系统已上线，欢迎回来，指挥官，当前位于Seraphim Station，属于Crusader，处于安全区，当前载具L-22，室外21度，重力1G，大气可呼吸。"],
+            ["副驾系统已上线，欢迎回来，指挥官，当前位于Seraphim Station，属于Crusader，处于安全区，当前载具L-22，舱内21度，重力1G，大气可呼吸。"],
         )
         # Subsequent frames do not repeat
         self.assertEqual(alerts.evaluate({
@@ -481,6 +598,10 @@ class AlertTests(unittest.TestCase):
         self.assertEqual(_normalize_tts_text("已抵达 Nyx II，室外零下40度。"), "已抵达 Nyx 2，室外零下40度。")
         self.assertEqual(_normalize_tts_text("当前位于 Pyro IV，当前载具 F7C Hornet Mk II。"), "当前位于 Pyro 4，当前载具 F7C Hornet 马克2。")
         self.assertEqual(_normalize_tts_text("前往 Nyx IIa 轨道。"), "前往 Nyx 2a 轨道。")
+        from core.softvoice import normalize_for_softvoice
+        self.assertEqual(normalize_for_softvoice("高度100米，护盾剩余85%，重力0.35G。"), "高度一百米，护盾剩余百分之八十五，重力零点三五倍重力。")
+        self.assertEqual(normalize_for_softvoice("室外-22.5度，预计14秒。"), "室外负二十二点五度，预计十四秒。")
+        self.assertEqual(normalize_for_softvoice("抵达 Port Tressler，跃迁至 OM-1。"), "抵达 特雷斯勒港，跃迁至 轨道信标一。")
 
     def test_ship_damage_reports_damaged_not_offline(self):
         alerts = FastAlerts({"cooldown_seconds": 1})
