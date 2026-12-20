@@ -1,0 +1,27 @@
+# Personal credentials & runtime state (NEVER commit)
+/config.json
+/config.json.tmp
+/.telemetry-*.tmp
+*.env
+*.log
+
+# Local binary dependencies, AI models & audio cache
+/proto/_deps/
+/models/
+/tts_cache/
+*.mp3
+*.wav
+
+# Packaging outputs & personal edition
+/build/_work/
+/dist/
+/releases/
+/personal/
+/setup_telemetry.py
+
+# Python & IDE
+__pycache__/
+*.py[cod]
+.venv/
+.vscode/
+.idea/

@@ -1,0 +1,54 @@
+{
+  "telemetry_host": "127.0.0.1",
+  "telemetry_port": 2942,
+  "passphrase": "",
+  "deepseek_api_key": "",
+  "deepseek_base_url": "https://api.deepseek.com",
+  "deepseek_model": "deepseek-flash",
+  "offline_fallback": true,
+  "persona_prompt": "你是星际公民 5.0 飞船的冷静专业 AI 副驾 VerseCopilot。用简短、清晰、有沉浸感的中文无线电口吻汇报飞船状态与异常，绝不废话；严禁执行或建议任何自动化战斗操作，所有控船动作仅在驾驶员语音明确下达指令后执行。",
+  "tts": {
+    "engine": "edge_tts",
+    "voice_name": "zh-CN-XiaoyiNeural",
+    "voice_rate": 190,
+    "voice_volume": 0.9,
+    "offline_engine": "sapi5",
+    "mute": false
+  },
+  "alert_thresholds": {
+    "landing_callouts_m": [100, 50, 30, 20, 10, 5, 2],
+    "shield_low_pct": 35,
+    "shield_critical_pct": 15,
+    "hydrogen_fuel_low_pct": 25,
+    "quantum_fuel_low_pct": 20,
+    "health_low_pct": 50,
+    "countermeasure_low_count": 2,
+    "cooldown_seconds": 5.0,
+    "fast_refresh_ms": 100,
+    "slow_refresh_ms": 1500,
+    "urgent_health_interrupt": true,
+    "suit_mode": "flight_suit",
+    "enable_landing_callouts": true,
+    "enable_shield_alerts": true,
+    "enable_fuel_alerts": true,
+    "enable_vitals_alerts": true,
+    "enable_warning_lights": true,
+    "enable_countermeasure_alerts": true
+  },
+  "controls": {
+    "ptt_enabled": true,
+    "ptt_hotkey": "V",
+    "autoland_hotkey": "N",
+    "whisper_model": "base",
+    "mic_device": null,
+    "power_pips_hotkeys": {
+      "weapons_inc": "F5",
+      "thrusters_inc": "F6",
+      "shields_inc": "F7",
+      "reset_balance": "F8",
+      "weapons_max": "Shift+F5",
+      "thrusters_max": "Shift+F6",
+      "shields_max": "Shift+F7"
+    }
+  }
+}
