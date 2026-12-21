@@ -34,7 +34,7 @@ def empty_state():
         "weapons": {"preset": "", "gimbals_locked": None, "total": 0, "ready": 0, "names": []},
         "perf": {"fps": None, "sfps": None, "ping_ms": None, "packet_loss_pct": None, "shard_name": ""},
         "hull_health_pct": None, "lights_enabled": None, "night_vision_on": None,
-        "pilot": False,
+        "pilot": False, "player_name": "",
         "master_mode": None, "master_mode_spooled": None,
         "quantum_state": None, "quantum_destination": "",
         "quantum_spool_pct": None, "quantum_cal_pct": None,
@@ -90,6 +90,8 @@ def normalize_frame(frame, contract_cache=None):
         st = actor.state
         snap["uec_balance"] = int(st.uec_balance)
         snap["crime_stat"] = int(st.crime_stat)
+        if getattr(st, "player_name", ""):
+            snap["player_name"] = str(st.player_name).strip()[:64]
         if st.HasField("location"):
             loc = st.location
             snap["armistice_zone"] = bool(loc.armistice_zone)

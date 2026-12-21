@@ -1,18 +1,18 @@
 # VerseCopilot
 
-**星际公民 5.0 中文语音播报**　·　Windows x64　·　v0.1.2
+**星际公民 5.0 中文语音播报**　·　Windows x64　·　v0.2.0
 
-[下载 Windows 版](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.1.2) · [更新公告](docs/RELEASE_v0.1.2.md) · [English](#english) · [MIT](LICENSE)
+[下载 Windows 版](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.2.0) · [更新公告](docs/RELEASE_v0.2.0.md) · [English](#english) · [MIT](LICENSE)
 
 高速飞向着陆区时，什么时候该减速？跃迁到目的地后，燃料还够返程吗？VerseCopilot 读取游戏遥测，用中文播报这些信息。
 
-**v0.1.2 新增**　进近时根据预计刹停距离提前提醒减速。步行穿过气闸时，语音会区分进入和离开加压空间。
+**v0.2.0 新增**　手机仪表和星盒兼容桥接、飞船自检与姿态仪。完整版另含北辰 1978 V2 和低电音 V2 两套离线语音。
 
 > 免费开源的非官方社区项目，非商业用途，与 Cloud Imperium Games（CIG）无隶属关系。飞行由玩家操作，不提供自动开火、自动投放反制弹药等战斗自动化功能。
 
 ## 第一次使用
 
-1. 在 [v0.1.2 下载页](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.1.2) 的 **Assets** 中选择 **VerseCopilot-v0.1.2-win64.zip**。完整解压到可写目录，运行 `VerseCopilot.exe`。
+1. 在 [v0.2.0 下载页](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.2.0) 的 **Assets** 中选择精简版 **VerseCopilot-v0.2.0-win64.zip** 或完整版 **VerseCopilot-v0.2.0-win64-Full.zip**。完整解压到可写目录，运行 `VerseCopilot.exe`。
 2. **先试听**　没有启动游戏时，选「启动模拟（Mock）」查看仪表。在「AI 大脑与音色」里试听或更换音色。
 3. **连接游戏**　在游戏的 Settings → Comms 中开启 Telemetry。复制 Passphrase，粘贴到「舰桥总览」，点击「连接实盘（Live）」。默认端口为 `2942`。
 4. **按住说话**　默认按住 `V` 提问，例如“刹停距离是多少？”松开后识别。首次使用 Faster-Whisper 可能需要联网下载识别模型。
@@ -34,7 +34,7 @@
 ## 音色与数据
 
 - **公开版**默认使用在线 Edge TTS 晓伊与钛核 V2 滤镜。新文本需联网合成，已缓存的语音可复用。在线合成不可用时尝试 Windows SAPI5。
-- **低电音 V2** 需要另外安装本地 SoftVoice 引擎。下载包不包含该引擎、参考录音、预生成语音或个人音色模型。
+- **离线合成**　仅完整版附带北辰和低电音引擎，请保留 Beichen 和 SoftVoice 文件夹。首次合成需要等待。
 - **可选对话**需要自行配置 DeepSeek 或兼容接口。基础播报无需 API Key。使用在线服务时，相关文本会发送给服务商。
 - **玩家指令**可触发支持的游戏动作，部分操作使用系统模拟按键。请先核对按键绑定。
 
@@ -44,17 +44,17 @@
 
 VerseCopilot is a free, open-source, non-commercial community project. It is unofficial and independent of Cloud Imperium Games. You remain in control of the ship. It does not automate combat, firing or countermeasures.
 
-**New in v0.1.2** · Get an early braking cue on fast approaches and hear when you enter or leave a pressurized area.
+**New in v0.2.0** · Mobile dashboard, StarBox bridge, ship checks and attitude display. Full adds two offline Mandarin voices.
 
-1. Download **VerseCopilot-v0.1.2-win64.zip** from [Releases](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.1.2), extract the entire archive and launch `VerseCopilot.exe`.
+1. Download **VerseCopilot-v0.2.0-win64.zip** or **VerseCopilot-v0.2.0-win64-Full.zip** from [Releases](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.2.0), extract the entire archive and launch `VerseCopilot.exe`.
 2. Try **Mock** for a preview. For **Live**, enable Telemetry under Settings → Comms, then paste the passphrase into the bridge dashboard. The default port is `2942`.
 3. Hold `V` to ask a question and release to submit. Local recognition may download a model on first use. Review key bindings before using pilot commands. Some commands send simulated keystrokes.
 
 Hear approach warnings, altitude callouts, environmental briefings, shield status and mission updates. Check estimated jump time and return fuel before departure. Estimates depend on telemetry and ship configuration.
 
-The interface and built-in callouts are primarily Chinese. Selecting a different voice does not translate the text. Edge TTS sends text online and caches speech locally. Windows SAPI5 provides a fallback. Optional AI chat requires your own API key. The download excludes the optional SoftVoice engine, reference recordings and personal voice models. Keep your keys and configuration private.
+The interface and built-in callouts are primarily Chinese. Selecting a different voice does not translate the text. Edge TTS sends text online and caches speech locally. Windows SAPI5 provides a fallback. Optional AI chat requires your own API key. Only Full bundles the two additional offline voices. Keep your keys and configuration private.
 
-[Detailed release notes](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.1.2) · [Changelog](CHANGELOG.md)
+[Detailed release notes](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.2.0) · [Changelog](CHANGELOG.md)
 
 ## 源码与构建 · Development
 
@@ -73,10 +73,10 @@ Close the application before building. The build refreshes the portable ZIP and 
 ```powershell
 py -3 -m unittest discover -s tests
 node --check ui/app.js
-powershell -ExecutionPolicy Bypass -File build\build_exe.ps1 -Version 0.1.2
+powershell -ExecutionPolicy Bypass -File build\build_exe.ps1 -Version 0.2.0
 ```
 
-- `releases/VerseCopilot-v0.1.2-win64.zip` — 对外发布包 · Public build
+- `releases/VerseCopilot-v0.2.0-win64.zip` — 对外发布包 · Public build
 - `personal/` — 自用目录，请勿分享 · Private installation
 
 ## 后续计划 · Roadmap

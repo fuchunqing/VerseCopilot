@@ -24,7 +24,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "0.1.2"
+APP_VERSION = "0.2.0"
 APP_TITLE = "VerseCopilot // mobiGlas AI 副驾"
 
 
@@ -69,7 +69,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "mute": False,
     },
     "alert_thresholds": {
-        "landing_callouts_m": [100, 50, 30, 20, 10, 5, 2],
+        "landing_callouts_m": [100, 50, 40, 30, 20, 10, 5, 2],
         "shield_low_pct": 35,
         "shield_critical_pct": 15,
         "hydrogen_fuel_low_pct": 25,
@@ -82,11 +82,25 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "urgent_health_interrupt": True,
         "suit_mode": "flight_suit",
         "enable_landing_callouts": True,
+        "enable_braking_alerts": True,
         "enable_shield_alerts": True,
         "enable_fuel_alerts": True,
+        "enable_quantum_alerts": True,
         "enable_vitals_alerts": True,
         "enable_warning_lights": True,
         "enable_countermeasure_alerts": True,
+        "enable_cabin_env_alerts": True,
+        "enable_weapon_self_check": True,
+        "enable_contract_alerts": True,
+        "enable_ship_state_alerts": True,
+        "enable_traffic_easter_egg": True,
+        "easter_egg_every_seat": True,
+        "enable_gear_check": True,
+        "gear_check_every_seat": False,
+    },
+    "mobile_bridge": {
+        "enabled": True,
+        "port": 8787,
     },
     "controls": {
         "ptt_enabled": True,
@@ -394,6 +408,11 @@ class VerseCopilotAPI:
                 (self.root / "SoftVoice" / "SoftVoice.exe").is_file()
                 or (self.root / "personal" / "SoftVoice" / "SoftVoice.exe").is_file()
             ),
+            "beichen_1978_v2": (
+                (self.root / "Beichen" / "Beichen.exe").is_file()
+                or (self.root / "personal" / "Beichen" / "Beichen.exe").is_file()
+                or Path(r"D:\youxi\Beichen-1978-V2\Beichen\Beichen.exe").is_file()
+            ),
         }
 
     def get_config(self) -> dict[str, Any]:
@@ -452,6 +471,61 @@ class VerseCopilotAPI:
         fn = getattr(self.bridge, "list_microphones", None)
         return fn() if callable(fn) else []
 
+    def get_mobile_bridge_info(self) -> dict[str, Any]:
+        fn = getattr(self.bridge, "get_mobile_bridge_info", None)
+        return fn() if callable(fn) else {"running": False, "port": 8787, "pairing_code": "", "urls": [], "clients": 0}
+
+    def apply_toggle(self, key: str, value: bool) -> dict[str, Any]:
+        fn = getattr(self.bridge, "apply_toggle", None)
+        return fn(key, value) if callable(fn) else {"ok": False}
+
+    def get_starbox_plugin_status(self) -> dict[str, Any]:
+        try:
+            from core.mobile_bridge import get_starbox_plugin_status
+            return get_starbox_plugin_status(self.root)
+        except Exception as exc:
+            return {"installed": False, "local_version": "", "apk_path": "", "apk_size_mb": 0.0, "error": str(exc)}
+
+    def check_starbox_update(self) -> dict[str, Any]:
+        try:
+            from core.mobile_bridge import check_starbox_update
+            return check_starbox_update(self.root)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def download_starbox_apk(self, url: str = "", version: str = "") -> dict[str, Any]:
+        try:
+            from core.mobile_bridge import download_starbox_apk
+            return download_starbox_apk(self.root, url=url, version=version)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def launch_original_starbox(self) -> dict[str, Any]:
+        """Release built-in port 8787 and optionally launch user's local original StarBox bridge if installed."""
+        import subprocess
+        # First disable built-in mobile bridge so port 8787 is completely free for original StarBox.
+        cfg = self.config_store.load()
+        cfg.setdefault("mobile_bridge", {})["enabled"] = False
+        self.save_config(cfg)
+        candidates = (
+            self.root / "plugins" / "StarBox" / "②-一键启动桥接-双击运行.bat",
+            self.root / "plugins" / "StarBox" / "core" / "start-mfd.bat",
+            Path(r"D:\youxi\xingjigongminchajian\StarBox\②-一键启动桥接-双击运行.bat"),
+            Path(r"D:\youxi\xingjigongminchajian\StarBox\core\start-mfd.bat"),
+        )
+        for bat in candidates:
+            if bat.is_file():
+                try:
+                    subprocess.Popen(["cmd", "/c", "start", "", str(bat)], cwd=str(bat.parent))
+                    return {"ok": True, "launched": True, "message": f"已释放 8787 端口并启动原版星盒桥接：{bat.name}"}
+                except OSError as exc:
+                    return {"ok": False, "launched": False, "message": f"已释放 8787 端口，但启动原版桥接失败：{exc}"}
+        return {
+            "ok": True,
+            "launched": False,
+            "message": "已切换为原版星盒模式并释放 8787 端口，现在可直接运行你自己的原版星盒桥接脚本。",
+        }
+
     def try_rebind_backend(self) -> dict[str, Any]:
         """Attempt to bind to real core.bridge.VerseBridge without restarting UI."""
         if self.backend_source == "core.bridge":
@@ -489,7 +563,7 @@ def main() -> int:
         width=1240,
         height=820,
         min_size=(980, 680),
-        background_color="#050A14",
+        background_color="#030707",
         text_select=False,
     )
 

@@ -2,6 +2,10 @@
 /config.json
 /config.json.tmp
 /.telemetry-*.tmp
+/.pairing
+/.device-token
+/ship_specs_cache.json
+/citizen_cache.json
 *.env
 *.log
 
@@ -19,6 +23,8 @@
 /releases/
 /personal/
 /SoftVoice/
+/Beichen/
+/plugins/
 /setup_telemetry.py
 
 # Python & IDE

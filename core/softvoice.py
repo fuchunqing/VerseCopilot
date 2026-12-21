@@ -58,11 +58,39 @@ _SC_EN_TO_ZH: tuple[tuple[str, str], ...] = (
     ("area18", "十八区"),
     ("crusader security", "十字军安保"),
     ("hurston dynamics", "赫斯顿动力"),
+    ("microtech", "微科"),
+    ("arccorp", "弧光"),
     ("stanton", "斯坦顿"),
     ("hurston", "赫斯顿"),
     ("crusader", "十字军"),
-    ("arccorp", "弧光"),
-    ("microtech", "微科"),
+    ("origin", "起源"),
+    ("aegis", "圣盾"),
+    ("anvil", "铁砧"),
+    ("drake", "德雷克"),
+    ("mirai", "未来"),
+    ("misc", "麦斯"),
+    ("argo", "阿尔戈"),
+    ("banu", "巴努"),
+    ("esperia", "埃斯佩里亚"),
+    ("aopoa", "希安"),
+    ("gatac", "加塔克"),
+    ("rsi", "罗伯茨"),
+    ("station", "空间站"),
+    ("harbor", "港"),
+    ("outpost", "前哨站"),
+    ("mining", "矿场"),
+    ("facility", "设施"),
+    ("gateway", "跃迁门"),
+    ("jump", "跃迁"),
+    ("orbital", "轨道"),
+    ("security", "安保"),
+    ("depot", "仓库"),
+    ("vtol", "垂直起降"),
+    ("scm", "战斗模式"),
+    ("nav", "导航模式"),
+    ("mock", "模拟"),
+    ("live", "实机"),
+    ("ok", "正常"),
     ("orison", "奥里森"),
     ("lorville", "罗威尔"),
     ("levski", "列夫斯基"),
@@ -127,7 +155,8 @@ def normalize_for_softvoice(text: str) -> str:
     if not text:
         return text
     out = text.replace(",", "")
-    # Unit G right after a number -> 倍重力 (e.g. 0.35G -> 零点三五倍重力)
+    # Unit G right after a number -> 倍 (avoid "重力零点三五倍重力" duplication when preceded by 重力)
+    out = re.sub(r"重力\s*(-?\d+(?:\.\d+)?)\s*[Gg]\b", lambda m: "重力" + _num_str_to_cn(m.group(1)) + "倍", out)
     out = re.sub(r"(-?\d+(?:\.\d+)?)\s*[Gg]\b", lambda m: _num_str_to_cn(m.group(1)) + "倍重力", out)
     # Percentages: 85% -> 百分之八十五
     out = re.sub(r"(-?\d+(?:\.\d+)?)\s*%", lambda m: "百分之" + _num_str_to_cn(m.group(1)), out)
@@ -136,6 +165,10 @@ def normalize_for_softvoice(text: str) -> str:
     # Known Star Citizen English names & abbreviations -> Chinese
     for en, zh in _SC_EN_TO_ZH:
         out = re.sub(re.escape(en), zh, out, flags=re.IGNORECASE)
+    # Model hyphen/digits attached to letters (e.g. XIAOHEI1202LINCON, L-22, M80, 600i) -> digit-by-digit reading
+    out = re.sub(r"([A-Za-z])-?(\d{2,})(?![0-9.])", lambda m: m.group(1) + " " + "".join(_CN_DIGITS[int(c)] for c in m.group(2)), out)
+    out = re.sub(r"(?<![0-9.])(\d{2,})([A-Za-z])", lambda m: "".join(_CN_DIGITS[int(c)] for c in m.group(1)) + m.group(2), out)
+    out = re.sub(r"([A-Za-z])-(\d)", r"\1 \2", out)
     # Remaining numbers (integers and decimals)
     out = re.sub(r"-?\d+(?:\.\d+)?", lambda m: _num_str_to_cn(m.group(0)), out)
     # Any remaining ASCII letters (e.g. L-22, F7C, VLRT) -> phonetic Chinese letters so nothing is silently skipped
@@ -314,6 +347,9 @@ CRITICAL_PHRASES: tuple[str, ...] = (
     "高过载警告，注意黑视，立即松杆！",
     "负过载警告，注意红视，立即松杆！",
     "警告，飞船严重损毁，动力已失效！",
+    "警告，检测到机体向右持续异常自转，疑似右侧推进器受损导致力矩失衡，请注意稳住姿态并减速！",
+    "警告，检测到机体向左持续异常自转，疑似左侧推进器受损导致力矩失衡，请注意稳住姿态并减速！",
+    "警告，检测到机体姿态剧烈震荡自转，疑似推进器受损导致力矩失衡，请注意稳住姿态并减速！",
     "引擎受损失效！",
     "主电源受损失效！",
     "船舱生命维持系统受损！",
@@ -353,6 +389,7 @@ CRITICAL_PHRASES: tuple[str, ...] = (
     "已脱离大气层，进入太空环境。",
     "指挥官，检测到已登舰，飞船维生系统正在工作。",
     "指挥官，检测到已登舰，飞船维生系统正在工作，舱内21度。",
+    "飞船系统正在自检中，请稍候。",
     "请检查补给品，弹药、医疗枪、牵引枪和打捞装置已准备就绪。",
 )
 
@@ -366,6 +403,8 @@ def prewarm_critical_phrases(
 ) -> int:
     """Silently pre-render missing critical alert WAVs into tts_cache (and backup dir) in the background."""
     if find_exe(folder.parent) is None:
+        return 0
+    if closed.wait(8.0):
         return 0
     folder.mkdir(exist_ok=True, parents=True)
     backup_dir = folder.parent / "tts_cache_backup"

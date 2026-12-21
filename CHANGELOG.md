@@ -2,6 +2,11 @@
 
 > 非官方独立社区开源工具，非商业用途。严守合规红线：不提供任何自动开火、自动放反制弹药或绕过玩家控制的自动化战斗逻辑。
 
+## v0.2.0 (2026-12-21)
+
+- 内含北辰 1978 V2 和低电音 V2 两套本地合成引擎。新增手机桥接、飞船自检、姿态仪和语音告警控制。
+- Includes both local voice engines, mobile bridge support, ship checks, attitude display and voice alert controls.
+
 ## v0.1.2 (2026-12-21) — 进近减速提醒与加压空间播报
 
 - SCM 和 NAV 模式下，结合速度、下降率、高度及预计刹停距离提示提前减速。量子跃迁途中不触发，紧急近地警报优先。

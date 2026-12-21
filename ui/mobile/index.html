@@ -1,0 +1,864 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#030707">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>VerseCopilot // Mobile MFD</title>
+  <style>
+    :root {
+      --bg: #030707;
+      --bg-2: #040909;
+      --panel: rgba(10, 26, 25, 0.72);
+      --panel-2: rgba(15, 42, 39, 0.45);
+      --mint: #7df5c9;
+      --mint-2: #38dfae;
+      --mint-deep: #0f2a27;
+      --amber: #ffb454;
+      --red: #ff6666;
+      --txt: #e9f6f1;
+      --dim: #7e9d97;
+      --line: rgba(125, 245, 201, 0.16);
+      --line-2: rgba(125, 245, 201, 0.36);
+      --safe-b: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    [hidden] { display: none !important; }
+    html, body {
+      height: 100%; width: 100%; overflow: hidden;
+      background: var(--bg); color: var(--txt);
+      font-family: "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+      user-select: none; -webkit-user-select: none;
+    }
+    body {
+      background:
+        radial-gradient(640px 380px at 50% -10%, #0c2424 0%, rgba(4, 9, 9, 0) 65%),
+        radial-gradient(500px 340px at 95% 105%, #091d1b 0%, rgba(3, 7, 7, 0) 60%),
+        var(--bg-2);
+      display: flex; flex-direction: column;
+    }
+
+    /* Corner bracket MFD panel */
+    .mfd {
+      position: relative;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 12px;
+    }
+    .mfd::before, .mfd::after {
+      content: ""; position: absolute; width: 10px; height: 10px; pointer-events: none;
+      border-color: var(--mint-2); border-style: solid;
+    }
+    .mfd::before { top: -1px; left: -1px; border-width: 2px 0 0 2px; border-top-left-radius: 6px; }
+    .mfd::after { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; border-bottom-right-radius: 6px; }
+
+    /* Top bar */
+    header {
+      flex: 0 0 auto;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(3, 7, 7, 0.88);
+      backdrop-filter: blur(8px);
+    }
+    .brand { display: flex; flex-direction: column; min-width: 0; }
+    .brand-title { font-size: 13px; font-weight: 700; letter-spacing: 1.4px; color: var(--mint); }
+    .ship-sub {
+      font-size: 12px; color: var(--txt); opacity: 0.9;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 56vw;
+    }
+    .hdr-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .conn-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 11px; letter-spacing: 0.8px; padding: 4px 9px;
+      border-radius: 999px; border: 1px solid var(--line);
+      background: rgba(15, 42, 39, 0.5); color: var(--dim);
+    }
+    .conn-pill i { width: 7px; height: 7px; border-radius: 50%; background: #52635f; display: block; }
+    .conn-pill.live { color: var(--mint); border-color: var(--line-2); }
+    .conn-pill.live i { background: var(--mint); box-shadow: 0 0 8px var(--mint); }
+    .conn-pill.mock { color: var(--amber); border-color: rgba(255, 180, 84, 0.4); }
+    .conn-pill.mock i { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+    .conn-pill.off { color: var(--red); border-color: rgba(255, 102, 102, 0.35); }
+    .conn-pill.off i { background: var(--red); }
+
+    .btn-ghost {
+      background: rgba(125, 245, 201, 0.08);
+      border: 1px solid var(--line);
+      color: var(--mint); font-size: 11px;
+      padding: 4px 10px; border-radius: 999px; cursor: pointer;
+    }
+    .btn-ghost:active { background: rgba(125, 245, 201, 0.22); }
+
+    /* Main scrollable area */
+    main {
+      flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      padding: 12px 12px calc(18px + var(--safe-b));
+    }
+    .tab-pane { display: none; flex-direction: column; gap: 12px; max-width: 680px; margin: 0 auto; }
+    .tab-pane.active { display: flex; }
+
+    .sec-title {
+      font-size: 11px; letter-spacing: 1.6px; color: var(--dim);
+      text-transform: uppercase; margin-bottom: 8px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .sec-title b { color: var(--mint); font-weight: 600; }
+
+    /* HUD Telemetry */
+    .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .kpi {
+      background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px;
+      padding: 10px 8px; text-align: center;
+    }
+    .kpi-lbl { font-size: 10px; letter-spacing: 1.2px; color: var(--dim); }
+    .kpi-val { font-size: 22px; font-weight: 700; color: var(--mint); margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .kpi-unit { font-size: 10px; color: var(--dim); margin-left: 2px; }
+    .kpi-val.warn { color: var(--amber); }
+    .kpi-val.crit { color: var(--red); }
+
+    /* 4-way shields */
+    .shield-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; }
+    .shield-quad {
+      display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 34px);
+      gap: 4px; align-items: center; justify-items: center;
+    }
+    .sh-face {
+      width: 100%; height: 100%; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      border-radius: 4px; border: 1px solid var(--line);
+      background: rgba(15, 42, 39, 0.55); font-size: 11px; font-variant-numeric: tabular-nums;
+    }
+    .sh-face small { font-size: 9px; color: var(--dim); }
+    .sh-face.warn { border-color: rgba(255, 180, 84, 0.6); color: var(--amber); }
+    .sh-face.crit { border-color: rgba(255, 102, 102, 0.7); color: var(--red); background: rgba(255, 102, 102, 0.12); }
+    .sh-f { grid-column: 2; grid-row: 1; }
+    .sh-l { grid-column: 1; grid-row: 2; }
+    .sh-c { grid-column: 2; grid-row: 2; border-color: var(--line-2); color: var(--mint); font-weight: 700; }
+    .sh-r { grid-column: 3; grid-row: 2; }
+    .sh-b { grid-column: 2; grid-row: 3; }
+
+    /* Bars */
+    .bar-list { display: flex; flex-direction: column; gap: 9px; }
+    .bar-row { display: flex; flex-direction: column; gap: 4px; }
+    .bar-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); }
+    .bar-head strong { color: var(--txt); font-variant-numeric: tabular-nums; }
+    .bar-track { height: 8px; background: rgba(125, 245, 201, 0.09); border-radius: 4px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--mint-2), var(--mint)); transition: width 0.18s ease; }
+    .bar-fill.amber { background: linear-gradient(90deg, #e38c26, var(--amber)); }
+    .bar-fill.red { background: linear-gradient(90deg, #d63c3c, var(--red)); }
+
+    /* Vitals */
+    .vitals-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .vital-box {
+      background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px;
+      padding: 8px 4px; text-align: center;
+    }
+    .vital-box span { display: block; font-size: 10px; color: var(--dim); }
+    .vital-box b { display: block; font-size: 15px; color: var(--txt); margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    /* Warnings */
+    .warn-chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 26px; }
+    .chip {
+      font-size: 11px; font-weight: 600; letter-spacing: 0.6px;
+      padding: 4px 9px; border-radius: 4px;
+      border: 1px solid rgba(255, 180, 84, 0.5);
+      background: rgba(255, 180, 84, 0.14); color: var(--amber);
+    }
+    .chip.crit {
+      border-color: rgba(255, 102, 102, 0.75);
+      background: rgba(255, 102, 102, 0.2); color: var(--red);
+    }
+    .chip.ok {
+      border-color: var(--line); background: rgba(125, 245, 201, 0.08); color: var(--mint);
+    }
+
+    /* Voice master buttons */
+    .master-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .big-toggle {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+      min-height: 86px; border-radius: 8px; cursor: pointer;
+      border: 1px solid var(--line-2);
+      background: linear-gradient(180deg, rgba(56, 223, 174, 0.16), rgba(15, 42, 39, 0.5));
+      color: var(--txt); font-family: inherit; transition: transform 0.08s ease;
+    }
+    .big-toggle:active { transform: scale(0.97); }
+    .big-toggle .bt-icon { font-size: 22px; }
+    .big-toggle .bt-title { font-size: 15px; font-weight: 700; color: var(--mint); }
+    .big-toggle .bt-state { font-size: 11px; color: var(--dim); }
+    .big-toggle.muted {
+      border-color: rgba(255, 102, 102, 0.7);
+      background: linear-gradient(180deg, rgba(255, 102, 102, 0.22), rgba(45, 12, 12, 0.65));
+    }
+    .big-toggle.muted .bt-title { color: var(--red); }
+    .big-toggle.off {
+      border-color: rgba(126, 157, 151, 0.3);
+      background: rgba(12, 22, 22, 0.65);
+    }
+    .big-toggle.off .bt-title { color: var(--dim); }
+
+    .bulk-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .btn-bulk {
+      padding: 10px; border-radius: 6px; font-family: inherit; font-size: 13px; font-weight: 600;
+      border: 1px solid var(--line-2); background: rgba(125, 245, 201, 0.1);
+      color: var(--mint); cursor: pointer;
+    }
+    .btn-bulk.danger {
+      border-color: rgba(255, 180, 84, 0.45); background: rgba(255, 180, 84, 0.1); color: var(--amber);
+    }
+    .btn-bulk:active { opacity: 0.75; }
+
+    /* Switch list */
+    .sw-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    @media (max-width: 420px) { .sw-list { grid-template-columns: 1fr; } }
+    .sw-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 12px; border-radius: 6px;
+      border: 1px solid var(--line); background: var(--panel-2);
+    }
+    .sw-label { font-size: 13px; color: var(--txt); }
+    .sw-sub { font-size: 10px; color: var(--dim); display: block; margin-top: 2px; }
+    .switch {
+      position: relative; width: 44px; height: 24px; flex-shrink: 0;
+      appearance: none; -webkit-appearance: none;
+      background: rgba(126, 157, 151, 0.25); border-radius: 999px;
+      border: 1px solid var(--line); outline: none; cursor: pointer;
+      transition: background 0.18s ease;
+    }
+    .switch::after {
+      content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
+      border-radius: 50%; background: var(--dim); transition: transform 0.18s ease, background 0.18s ease;
+    }
+    .switch:checked { background: rgba(56, 223, 174, 0.32); border-color: var(--mint-2); }
+    .switch:checked::after { transform: translateX(20px); background: var(--mint); box-shadow: 0 0 8px var(--mint); }
+
+    /* Control tiles */
+    .tile-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .tile {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+      min-height: 74px; padding: 8px 6px; border-radius: 6px; cursor: pointer;
+      border: 1px solid var(--line); background: var(--panel-2);
+      color: var(--txt); font-family: inherit; transition: all 0.1s ease;
+    }
+    .tile:active { transform: scale(0.95); background: rgba(125, 245, 201, 0.24); border-color: var(--mint); }
+    .tile.on { border-color: var(--mint-2); background: rgba(56, 223, 174, 0.16); }
+    .tile.amber { border-color: rgba(255, 180, 84, 0.45); }
+    .tile-name { font-size: 13px; font-weight: 600; color: var(--txt); }
+    .tile-st { font-size: 10px; color: var(--mint); letter-spacing: 0.6px; }
+    .tile.amber .tile-st { color: var(--amber); }
+
+    /* Command bar */
+    .cmd-row { display: flex; gap: 8px; }
+    .cmd-input {
+      flex: 1; background: rgba(3, 7, 7, 0.85); color: var(--txt);
+      border: 1px solid var(--line-2); border-radius: 6px;
+      padding: 10px 12px; font-size: 14px; font-family: inherit; outline: none;
+    }
+    .cmd-input:focus { border-color: var(--mint); box-shadow: 0 0 0 2px rgba(125, 245, 201, 0.15); }
+    .cmd-send {
+      padding: 0 16px; border-radius: 6px; border: 1px solid var(--mint-2);
+      background: rgba(56, 223, 174, 0.22); color: var(--mint);
+      font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    .cmd-send:active { background: rgba(56, 223, 174, 0.4); }
+    .reply-box {
+      margin-top: 8px; padding: 9px 11px; border-radius: 5px;
+      border: 1px solid var(--line); background: rgba(3, 7, 7, 0.65);
+      font-size: 12px; color: var(--mint); min-height: 36px; line-height: 1.45;
+    }
+
+    /* Bottom navigation */
+    nav {
+      flex: 0 0 auto;
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      border-top: 1px solid var(--line);
+      background: rgba(3, 7, 7, 0.96);
+      padding-bottom: var(--safe-b);
+    }
+    .nav-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+      padding: 10px 4px; border: none; background: transparent;
+      color: var(--dim); font-family: inherit; font-size: 11px; letter-spacing: 0.8px; cursor: pointer;
+      position: relative;
+    }
+    .nav-btn.active { color: var(--mint); font-weight: 700; }
+    .nav-btn.active::before {
+      content: ""; position: absolute; top: 0; left: 20%; right: 20%; height: 2px;
+      background: var(--mint); box-shadow: 0 0 8px var(--mint);
+    }
+    .nav-ico { font-size: 16px; line-height: 1; }
+
+    /* Pairing modal */
+    .modal-bg {
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(2, 6, 6, 0.88); backdrop-filter: blur(6px);
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-card { width: 100%; max-width: 340px; text-align: center; }
+    .modal-card h2 { font-size: 17px; color: var(--mint); letter-spacing: 1.5px; margin-bottom: 6px; }
+    .modal-card p { font-size: 12px; color: var(--dim); margin-bottom: 16px; line-height: 1.5; }
+    .code-input {
+      width: 100%; text-align: center; font-size: 26px; letter-spacing: 8px; font-weight: 700;
+      padding: 12px; border-radius: 6px; border: 1px solid var(--line-2);
+      background: #030707; color: var(--mint); outline: none; margin-bottom: 12px;
+    }
+    .pair-btn {
+      width: 100%; padding: 12px; border-radius: 6px; border: 1px solid var(--mint-2);
+      background: rgba(56, 223, 174, 0.24); color: var(--mint);
+      font-size: 15px; font-weight: 700; letter-spacing: 1.5px; cursor: pointer;
+    }
+    .pair-err { font-size: 12px; color: var(--red); margin-top: 10px; min-height: 16px; }
+
+    /* Toast */
+    #toast {
+      position: fixed; left: 50%; bottom: calc(70px + var(--safe-b)); transform: translateX(-50%);
+      background: rgba(10, 32, 30, 0.95); border: 1px solid var(--mint-2); color: var(--mint);
+      padding: 8px 16px; border-radius: 999px; font-size: 12px; z-index: 90;
+      max-width: 88vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      pointer-events: none; opacity: 0; transition: opacity 0.2s ease;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-title">VERSECOPILOT // MFD</div>
+      <div class="ship-sub" id="shipName">等待飞船遥测…</div>
+    </div>
+    <div class="hdr-right">
+      <span class="conn-pill off" id="connPill"><i></i><span id="connTxt">离线</span></span>
+      <button class="btn-ghost" id="btnRepair" type="button">配对</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- TAB 1: HUD -->
+    <section class="tab-pane active" id="tab-hud">
+      <div class="mfd">
+        <div class="sec-title"><span>飞行仪表 FLIGHT</span><b id="modeBadge">—</b></div>
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-lbl">离地高度 ALT</div>
+            <div class="kpi-val" id="valAlt">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-lbl">空速 SPD</div>
+            <div class="kpi-val" id="valSpd">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-lbl">垂直速率 VSI</div>
+            <div class="kpi-val" id="valVsi">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mfd">
+        <div class="sec-title"><span>四向护盾 &amp; 燃料 SHIELDS / FUEL</span><b id="hullBadge">船体 —</b></div>
+        <div class="shield-wrap">
+          <div class="shield-quad">
+            <div class="sh-face sh-f" id="shFront"><small>前</small><span>—</span></div>
+            <div class="sh-face sh-l" id="shLeft"><small>左</small><span>—</span></div>
+            <div class="sh-face sh-c" id="shAvg">—</div>
+            <div class="sh-face sh-r" id="shRight"><small>右</small><span>—</span></div>
+            <div class="sh-face sh-b" id="shBack"><small>后</small><span>—</span></div>
+          </div>
+          <div class="bar-list">
+            <div class="bar-row">
+              <div class="bar-head"><span>氢燃料 H2</span><strong id="valH2">—</strong></div>
+              <div class="bar-track"><div class="bar-fill" id="barH2"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>量子燃料 QT</span><strong id="valQt">—</strong></div>
+              <div class="bar-track"><div class="bar-fill" id="barQt"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-head"><span>加力储备 BOOST</span><strong id="valBoost">—</strong></div>
+              <div class="bar-track"><div class="bar-fill" id="barBoost"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mfd">
+        <div class="sec-title"><span>生命体征 VITALS</span><b id="locBadge">—</b></div>
+        <div class="vitals-grid">
+          <div class="vital-box"><span>生命 HP</span><b id="vitHp">—</b></div>
+          <div class="vital-box"><span>血氧 O2</span><b id="vitO2">—</b></div>
+          <div class="vital-box"><span>过载 G</span><b id="vitG">—</b></div>
+          <div class="vital-box"><span>心率 HR</span><b id="vitHr">—</b></div>
+        </div>
+      </div>
+
+      <div class="mfd">
+        <div class="sec-title"><span>告警状态 WARNINGS</span><b id="hzBadge">0 Hz</b></div>
+        <div class="warn-chips" id="warnChips"><span class="chip ok">系统正常 NOMINAL</span></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: VOICE -->
+    <section class="tab-pane" id="tab-voice">
+      <div class="mfd">
+        <div class="sec-title"><span>语音主控 MASTER AUDIO</span><b>实时同步 PC</b></div>
+        <div class="master-grid">
+          <button class="big-toggle" id="btnMute" type="button">
+            <span class="bt-icon" id="muteIco">🔊</span>
+            <span class="bt-title" id="muteTitle">语音播报中</span>
+            <span class="bt-state" id="muteSub">点击切换总静音</span>
+          </button>
+          <button class="big-toggle" id="btnSfx" type="button">
+            <span class="bt-icon" id="sfxIco">🔔</span>
+            <span class="bt-title" id="sfxTitle">警报音效 开</span>
+            <span class="bt-state" id="sfxSub">GPWS / 接地提示音</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="mfd">
+        <div class="sec-title"><span>12 项细粒度告警开关 ALERT MATRIX</span><b id="alertCount">—</b></div>
+        <div class="bulk-row">
+          <button class="btn-bulk" id="btnAllOn" type="button">全开告警</button>
+          <button class="btn-bulk danger" id="btnAllOff" type="button">全关告警</button>
+        </div>
+        <div class="sw-list" id="alertSwitches"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CTRL -->
+    <section class="tab-pane" id="tab-ctrl">
+      <div class="mfd">
+        <div class="sec-title"><span>非战斗控船面板 NON-COMBAT DECK</span><b>附带语音确认</b></div>
+        <div class="tile-grid" id="ctrlGrid">
+          <button class="tile" data-action="landing_gear_toggle" id="tileGear"><span class="tile-name">起落架</span><span class="tile-st" id="stGear">切换</span></button>
+          <button class="tile" data-action="power_toggle" id="tilePwr"><span class="tile-name">主电源</span><span class="tile-st" id="stPwr">切换</span></button>
+          <button class="tile" data-action="engines_toggle" id="tileEng"><span class="tile-name">引擎</span><span class="tile-st" id="stEng">切换</span></button>
+          <button class="tile" data-action="ship_lights_toggle" id="tileLights"><span class="tile-name">外部照明</span><span class="tile-st" id="stLights">切换</span></button>
+          <button class="tile" data-action="vtol_toggle" id="tileVtol"><span class="tile-name">VTOL</span><span class="tile-st" id="stVtol">切换</span></button>
+          <button class="tile" data-action="decoupled_toggle" id="tileCouple"><span class="tile-name">解耦模式</span><span class="tile-st" id="stCouple">切换</span></button>
+          <button class="tile" data-action="doors_open_all"><span class="tile-name">打开舱门</span><span class="tile-st">OPEN</span></button>
+          <button class="tile" data-action="doors_close_all"><span class="tile-name">关闭舱门</span><span class="tile-st">CLOSE</span></button>
+          <button class="tile" data-action="atc_request"><span class="tile-name">呼叫空管</span><span class="tile-st">ATC</span></button>
+          <button class="tile amber" data-action="flight_mode" id="tileScm"><span class="tile-name">战斗模式</span><span class="tile-st">SCM</span></button>
+          <button class="tile amber" data-action="quantum_mode" id="tileNav"><span class="tile-name">导航模式</span><span class="tile-st">NAV</span></button>
+          <button class="tile" data-action="flight_ready"><span class="tile-name">一键起飞</span><span class="tile-st">READY</span></button>
+        </div>
+      </div>
+
+      <div class="mfd">
+        <div class="sec-title"><span>AI 副驾语音指令 COPILOT COMMAND</span><b>文字转语音执行</b></div>
+        <form class="cmd-row" id="cmdForm">
+          <input class="cmd-input" id="cmdInput" type="text" placeholder="输入指令，例如：汇报状态 / 打开起落架…" autocomplete="off" maxlength="300">
+          <button class="cmd-send" type="submit">发送</button>
+        </form>
+        <div class="reply-box" id="cmdReply">等待指令… 手机点击控船或发送指令后，PC 端将同步播报语音。</div>
+      </div>
+    </section>
+  </main>
+
+  <nav>
+    <button class="nav-btn active" data-tab="hud" type="button"><span class="nav-ico">◈</span><span>仪表盘</span></button>
+    <button class="nav-btn" data-tab="voice" type="button"><span class="nav-ico">◉</span><span>语音开关</span></button>
+    <button class="nav-btn" data-tab="ctrl" type="button"><span class="nav-ico">⬡</span><span>控船面板</span></button>
+  </nav>
+
+  <!-- Pairing Modal -->
+  <div class="modal-bg" id="pairModal" hidden>
+    <div class="mfd modal-card">
+      <h2>配对 VERSECOPILOT</h2>
+      <p>请输入 PC 端 VerseCopilot 显示的 6 位配对码，配对后令牌将保存在本机浏览器中。</p>
+      <input class="code-input" id="pairCode" type="tel" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code">
+      <button class="pair-btn" id="pairSubmit" type="button">连接副驾</button>
+      <div class="pair-err" id="pairErr"></div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script>
+    (() => {
+      const TOKEN_KEY = 'vc_mfd_token';
+      const ALERT_LABELS = {
+        enable_landing_callouts: ['着陆高度播报', 'GPWS / 离地高度'],
+        enable_shield_alerts: ['护盾告警', '护盾偏低 / 击穿方向'],
+        enable_fuel_alerts: ['燃料续航告警', '氢燃料 / 量子燃料'],
+        enable_vitals_alerts: ['生命体征告警', '生命 / 血氧 / 高过载'],
+        enable_warning_lights: ['仪表盘告警灯', '导弹 / 受击 / 碰撞'],
+        enable_countermeasure_alerts: ['对抗措施余量', '干扰弹 / 噪声余量'],
+        enable_quantum_alerts: ['量子导航播报', '预热 / 校准 / 抵达'],
+        enable_ship_state_alerts: ['飞船状态播报', '起落架 / 灯光 / 舱门'],
+        enable_traffic_easter_egg: ['彩蛋扩展 · 交通委', '每次入座触发（可与物品提醒叠加）'],
+        enable_gear_check: ['物品提醒 · 补给检查', '弹药 / 医疗枪 / 牵引枪 / 打捞'],
+        enable_environment_alerts: ['环境与登船', '大气 / 温度 / 舱外'],
+        enable_contract_alerts: ['合约与收益', '任务进度 / aUEC'],
+        enable_damage_alerts: ['船体损毁与火警', '结构受损 / 舱内高温'],
+        enable_heart_rate_alerts: ['心率异常告警', '心率过高或过低'],
+      };
+
+      const $ = (id) => document.getElementById(id);
+      let token = localStorage.getItem(TOKEN_KEY) || '';
+      let sse = null;
+      let cfgState = { tts: { mute: false, sfx_enabled: true }, alert_thresholds: {} };
+      let toastTimer = null;
+
+      function toast(msg) {
+        const el = $('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+      }
+
+      window.__applyMobileShipTheme = (function () {
+        const themes = [
+          [/drake|德雷克|cutlass|弯刀|corsair|海盗船|vulture|秃鹫|caterpillar|buccaneer|cutter/i, '#ffba5a', '#e88d2a', '255,186,90'],
+          [/origin|起源|300i|315p|325a|350r|400i|600i|890|100i|125a|135c|m50/i, '#82d8ff', '#38aef2', '130,216,255'],
+          [/crusader|十字军|hercules|大力神|c2|m2|a2|mercury|水星|ares|战神|spirit|战灵|c1|a1|e1/i, '#74b9ff', '#3b82f6', '116,185,255'],
+          [/rsi|罗伯茨|constellation|星座|polaris|北极星|aurora|极光|mantis|scorpius|天蝎|zeus|宙斯/i, '#6ee7f5', '#28bdd4', '110,231,245'],
+          [/anvil|铁砧|hornet|大黄蜂|arrow|箭矢|carrack|克拉克|pisces|c8|valkyrie|terrapin|f8c|paladin/i, '#6bf0a8', '#28c776', '107,240,168'],
+          [/misc|mirai|麦斯|未来|freelancer|prospector|starfarer|hull|fury|怒火|guardian/i, '#ffd166', '#e6a829', '255,209,102'],
+          [/kruger|克鲁格|merlin|archimedes|p-52|p-72|l-22|alpha wolf|头狼/i, '#8ef5e4', '#42d4be', '142,245,228'],
+          [/argo|阿尔戈|raft|mole|srv|mpuv/i, '#ff9f43', '#e67e22', '255,159,67'],
+          [/aopoa|gatac|xi'?an|希安|syulen|khartu|san'?tok|nox/i, '#ff7b9c', '#e84870', '255,123,156'],
+          [/banu|巴努|defender|防卫者|merchantman/i, '#a3f06c', '#6cc938', '163,240,108'],
+          [/esperia|vanduul|埃斯佩里亚|范杜尔|talon|利爪|prowler|glaive|scythe|blade/i, '#ff7070', '#e04040', '255,112,112'],
+          [/consolidated|联合外域|nomad|游牧|mustang|野马/i, '#a78bfa', '#7c5dfa', '167,139,250'],
+        ];
+        let last = '';
+        return function (shipName) {
+          const s = String(shipName || '');
+          let m = null;
+          for (const t of themes) { if (t[0].test(s)) { m = t; break; } }
+          const key = m ? m[1] : '#7df5c9';
+          if (key === last) return;
+          last = key;
+          const r = document.documentElement.style;
+          r.setProperty('--mint', m ? m[1] : '#7df5c9');
+          r.setProperty('--mint-2', m ? m[2] : '#38dfae');
+          const rgb = m ? m[3] : '125,245,201';
+          r.setProperty('--line', `rgba(${rgb},.16)`);
+          r.setProperty('--line-2', `rgba(${rgb},.34)`);
+        };
+      })();
+
+      async function api(path, opts = {}) {
+        const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+        if (token) headers['X-MFD-Token'] = token;
+        const r = await fetch(path, Object.assign({}, opts, { headers }));
+        const data = await r.json().catch(() => ({}));
+        if (r.status === 401 && path !== '/api/pair') {
+          openPairModal('令牌已失效，请重新输入 6 位配对码。');
+        }
+        return { status: r.status, ok: r.ok, data };
+      }
+
+      // Tabs
+      document.querySelectorAll('.nav-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const tab = btn.dataset.tab;
+          document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + tab));
+          if (tab === 'voice' && token) loadConfig();
+        });
+      });
+
+      // Pairing
+      function openPairModal(err = '') {
+        $('pairErr').textContent = err;
+        $('pairModal').hidden = false;
+        setTimeout(() => $('pairCode').focus(), 60);
+      }
+      function closePairModal() {
+        $('pairModal').hidden = true;
+      }
+
+      $('btnRepair').addEventListener('click', () => openPairModal(''));
+      $('pairSubmit').addEventListener('click', doPair);
+      $('pairCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') doPair(); });
+
+      async function doPair() {
+        const code = $('pairCode').value.trim();
+        if (!/^\d{6}$/.test(code)) {
+          $('pairErr').textContent = '请输入 6 位数字配对码';
+          return;
+        }
+        $('pairErr').textContent = '正在配对…';
+        const res = await api('/api/pair', { method: 'POST', body: JSON.stringify({ code }) });
+        if (res.ok && res.data && res.data.token) {
+          token = res.data.token;
+          localStorage.setItem(TOKEN_KEY, token);
+          closePairModal();
+          toast('配对成功');
+          connectSSE();
+          loadConfig();
+        } else {
+          $('pairErr').textContent = res.status === 429 ? '尝试次数过多，请 60 秒后重试' : '配对码错误';
+        }
+      }
+
+      // SSE Telemetry
+      function setConn(kind, txt) {
+        const p = $('connPill');
+        p.className = 'conn-pill ' + kind;
+        $('connTxt').textContent = txt;
+      }
+
+      function connectSSE() {
+        if (sse) { try { sse.close(); } catch (_) {} sse = null; }
+        if (!token) { openPairModal(); return; }
+        sse = new EventSource('/events?token=' + encodeURIComponent(token));
+        sse.addEventListener('status', (ev) => {
+          try {
+            const d = JSON.parse(ev.data);
+            const st = d.status || {};
+            if (st.connected) setConn(st.demo ? 'mock' : 'live', st.demo ? 'MOCK' : 'LIVE');
+            else setConn('off', '离线');
+            if (st.hz != null) $('hzBadge').textContent = st.hz + ' Hz';
+          } catch (_) {}
+        });
+        sse.addEventListener('frame', (ev) => {
+          try {
+            const d = JSON.parse(ev.data);
+            if (d.status && d.status.hz != null) $('hzBadge').textContent = d.status.hz + ' Hz';
+            renderTelemetry(d.vc || {});
+          } catch (_) {}
+        });
+        sse.onerror = () => {
+          setConn('off', '重连中');
+        };
+      }
+
+      function fmt(v, unit = '', digits = 0) {
+        if (v == null || !isFinite(Number(v))) return '—';
+        return Number(v).toFixed(digits) + unit;
+      }
+
+      function setBar(barId, valId, pct) {
+        const el = $(barId);
+        if (pct == null || !isFinite(Number(pct))) {
+          $(valId).textContent = '—';
+          el.style.width = '0%';
+          el.className = 'bar-fill';
+          return;
+        }
+        const n = Math.max(0, Math.min(100, Number(pct)));
+        $(valId).textContent = Math.round(n) + '%';
+        el.style.width = n.toFixed(1) + '%';
+        el.className = 'bar-fill' + (n <= 15 ? ' red' : n <= 30 ? ' amber' : '');
+      }
+
+      function setShieldFace(id, label, pct) {
+        const el = $(id);
+        const span = el.querySelector('span');
+        if (pct == null || !isFinite(Number(pct))) {
+          if (span) span.textContent = '—'; else el.textContent = '—';
+          el.classList.remove('warn', 'crit');
+          return;
+        }
+        const n = Math.round(Number(pct));
+        if (span) span.textContent = n + '%'; else el.textContent = n + '%';
+        el.classList.toggle('warn', n > 15 && n <= 35);
+        el.classList.toggle('crit', n <= 15);
+      }
+
+      function renderTelemetry(vc) {
+        if (!vc) return;
+        const connected = !!vc.connected;
+        setConn(connected ? (vc.mode === 'mock' ? 'mock' : 'live') : 'off', connected ? (vc.mode === 'mock' ? 'MOCK' : 'LIVE') : '离线');
+
+        const rawShip = String(vc.ship_name || '').split('\n')[0].trim();
+        $('shipName').textContent = rawShip || (connected ? '未在驾驶座' : '等待飞船遥测…');
+        if (window.__applyMobileShipTheme) window.__applyMobileShipTheme(vc.ship_name || '');
+        $('modeBadge').textContent = vc.master_mode ? String(vc.master_mode).toUpperCase() : '—';
+        $('hullBadge').textContent = '船体 ' + fmt(vc.hull_health_pct, '%');
+        $('locBadge').textContent = vc.location_name || '—';
+
+        // Flight KPIs
+        $('valAlt').textContent = fmt(vc.altitude_m, 'm');
+        $('valSpd').textContent = fmt(vc.speed_mps, '');
+        const vsiEl = $('valVsi');
+        const vsi = vc.vertical_speed_mps;
+        vsiEl.textContent = vsi == null ? '—' : (vsi > 0 ? '+' : '') + Number(vsi).toFixed(1);
+        vsiEl.className = 'kpi-val' + (vc.impact_risk === 'pull_up' ? ' crit' : vc.impact_risk === 'caution' ? ' warn' : '');
+
+        // Shields
+        const sh = vc.shields || {};
+        setShieldFace('shFront', '前', sh.front);
+        setShieldFace('shBack', '后', sh.back);
+        setShieldFace('shLeft', '左', sh.left);
+        setShieldFace('shRight', '右', sh.right);
+        setShieldFace('shAvg', '', sh.avg);
+
+        // Fuel & Boost
+        const fuel = vc.fuel || {};
+        setBar('barH2', 'valH2', fuel.hydrogen_pct);
+        setBar('barQt', 'valQt', fuel.quantum_pct);
+        setBar('barBoost', 'valBoost', (vc.boost || {}).reserves_pct);
+
+        // Vitals
+        const vit = vc.vitals || {};
+        $('vitHp').textContent = fmt(vit.health_pct, '%');
+        $('vitO2').textContent = fmt(vit.oxygen_pct, '%');
+        $('vitG').textContent = fmt(vit.g_force, 'G', 1);
+        $('vitHr').textContent = fmt(vit.heart_rate, '');
+
+        // Warnings
+        const WL = {
+          PWR:'电源告警',PWR_CRITICAL:'电源危急',WPN:'武器告警',WPN_CRITICAL:'武器危急',
+          THR:'推进器告警',THR_CRITICAL:'推进器危急',SHLD:'护盾灯告警',SHLD_CRITICAL:'护盾灯危急',
+          COOL:'冷却告警',COOL_CRITICAL:'冷却危急',QDRV:'量子引擎告警',QDRV_CRITICAL:'量子引擎危急',
+          RADR:'雷达告警',RADR_CRITICAL:'雷达危急',PROX:'碰撞预警',PROX_CRITICAL:'严重碰撞预警',
+          HIT:'机体受击',HIT_CRITICAL:'机体严重受击',MISL:'导弹来袭',MISL_CRITICAL:'导弹逼近危急',
+          SHIELD_LOW:'护盾偏低',SHIELD_CRITICAL:'护盾濒临失效',SHIELD_BREACH_ETA:'护盾即将击穿',
+          HULL_DAMAGED:'船体受损',HULL_CRITICAL:'船体严重受损',HULL_DESTROYED:'飞船严重损毁',
+          PULL_UP:'立即拉起！',SINK_RATE:'下降过快',HYDROGEN_LOW:'氢燃料不足',QUANTUM_LOW:'量子燃料不足',
+          HEALTH_LOW:'生命值偏低',OXYGEN_LOW:'血氧偏低',G_FORCE_HIGH:'高过载/黑视',
+          FLARES_LOW:'热诱弹偏低',NOISE_LOW:'噪声干扰弹偏低',CABIN_FIRE:'疑似舱内起火！',
+          ENG_DAMAGED:'引擎失效',PWR_DAMAGED:'主电源失效',ACTOR_DOWNED:'驾驶员倒地',LOW_ALTITUDE:'低空预警',
+        };
+        const ws = Array.isArray(vc.warnings) ? vc.warnings : [];
+        const box = $('warnChips');
+        if (!ws.length) {
+          box.innerHTML = '<span class="chip ok">全系统正常 · NOMINAL</span>';
+        } else {
+          box.innerHTML = ws.map((w) => {
+            const s = String(w);
+            const isCrit = /CRITICAL|MISL|HIT|PROX|PULL_UP|DESTROYED|CABIN_FIRE|G_FORCE/i.test(s);
+            const txt = (WL[s] || s).replace(/[<>&"]/g, '');
+            return '<span class="chip' + (isCrit ? ' crit' : '') + '">' + txt + '</span>';
+          }).join('');
+        }
+
+        // Control tile active states
+        setTileState('tileGear', 'stGear', vc.landing_gear_down, '已放下', '已收起');
+        setTileState('tilePwr', 'stPwr', vc.powerplants_on, '已开启', '已关闭');
+        setTileState('tileEng', 'stEng', vc.engines_powered, '运行中', '已关闭');
+        setTileState('tileLights', 'stLights', vc.lights_enabled, '已开启', '已关闭');
+        setTileState('tileVtol', 'stVtol', vc.vtol_deployed, '已展开', '已收起');
+        setTileState('tileCouple', 'stCouple', (vc.flight_settings || {}).coupled, '耦合', '解耦');
+        $('tileScm').classList.toggle('on', vc.master_mode === 'scm');
+        $('tileNav').classList.toggle('on', vc.master_mode === 'navigation');
+      }
+
+      function setTileState(tileId, stId, val, onTxt, offTxt) {
+        const t = $(tileId), s = $(stId);
+        if (!t || !s) return;
+        t.classList.toggle('on', val === true);
+        s.textContent = val === true ? onTxt : val === false ? offTxt : '切换';
+      }
+
+      // Voice Config & Toggles
+      async function loadConfig() {
+        const res = await api('/api/vc/config');
+        if (res.ok && res.data && res.data.ok) {
+          cfgState = res.data;
+          renderConfig();
+        }
+      }
+
+      function renderConfig() {
+        const tts = cfgState.tts || {};
+        const muted = !!tts.mute;
+        const sfx = tts.sfx_enabled !== false;
+
+        const bMute = $('btnMute');
+        bMute.className = 'big-toggle' + (muted ? ' muted' : '');
+        $('muteIco').textContent = muted ? '🔇' : '🔊';
+        $('muteTitle').textContent = muted ? '已总静音' : '语音播报中';
+        $('muteSub').textContent = muted ? '点击恢复副驾语音' : '点击立即静音';
+
+        const bSfx = $('btnSfx');
+        bSfx.className = 'big-toggle' + (sfx ? '' : ' off');
+        $('sfxIco').textContent = sfx ? '🔔' : '🔕';
+        $('sfxTitle').textContent = sfx ? '警报音效 开' : '警报音效 关';
+
+        const alerts = cfgState.alert_thresholds || {};
+        const keys = Object.keys(alerts);
+        const onCnt = keys.filter((k) => alerts[k]).length;
+        $('alertCount').textContent = onCnt + ' / ' + keys.length + ' 开启';
+
+        const container = $('alertSwitches');
+        container.innerHTML = '';
+        keys.forEach((k) => {
+          const [title, sub] = ALERT_LABELS[k] || [k.replace(/^enable_/, ''), '告警开关'];
+          const row = document.createElement('div');
+          row.className = 'sw-item';
+          row.innerHTML = '<div><span class="sw-label">' + title + '</span><span class="sw-sub">' + sub + '</span></div>';
+          const inp = document.createElement('input');
+          inp.type = 'checkbox';
+          inp.className = 'switch';
+          inp.checked = !!alerts[k];
+          inp.addEventListener('change', () => sendToggle(k, inp.checked));
+          row.appendChild(inp);
+          container.appendChild(row);
+        });
+      }
+
+      async function sendToggle(key, value) {
+        const res = await api('/api/vc/toggle', {
+          method: 'POST',
+          body: JSON.stringify({ key, value: !!value }),
+        });
+        if (res.ok && res.data && res.data.ok) {
+          cfgState = res.data;
+          renderConfig();
+          toast('已同步至 PC');
+        } else {
+          toast('同步失败');
+        }
+      }
+
+      $('btnMute').addEventListener('click', () => sendToggle('mute', !(cfgState.tts && cfgState.tts.mute)));
+      $('btnSfx').addEventListener('click', () => sendToggle('sfx', !(cfgState.tts && cfgState.tts.sfx_enabled !== false)));
+      $('btnAllOn').addEventListener('click', () => sendToggle('all_alerts', true));
+      $('btnAllOff').addEventListener('click', () => sendToggle('all_alerts', false));
+
+      // Control Tiles
+      $('ctrlGrid').addEventListener('click', async (ev) => {
+        const btn = ev.target.closest('.tile[data-action]');
+        if (!btn) return;
+        const action = btn.dataset.action;
+        const res = await api('/api/trigger', {
+          method: 'POST',
+          body: JSON.stringify({ action }),
+        });
+        if (res.ok && res.data) {
+          const msg = res.data.message || (res.data.ok ? '指令已执行' : '指令未执行');
+          $('cmdReply').textContent = msg;
+          toast(msg);
+        } else {
+          toast('指令被拒绝或连接中断');
+        }
+      });
+
+      // Copilot Command Input
+      $('cmdForm').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const inp = $('cmdInput');
+        const text = inp.value.trim();
+        if (!text) return;
+        inp.value = '';
+        $('cmdReply').textContent = '正在处理：' + text + ' …';
+        const res = await api('/api/vc/command', {
+          method: 'POST',
+          body: JSON.stringify({ text }),
+        });
+        if (res.ok && res.data) {
+          $('cmdReply').textContent = res.data.reply || '已执行。';
+        } else {
+          $('cmdReply').textContent = '指令发送失败，请检查配对状态。';
+        }
+      });
+
+      // Boot
+      if (!token) {
+        openPairModal();
+      } else {
+        connectSSE();
+        loadConfig();
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -14,8 +14,36 @@
     const el = $("save-indicator");
     if (!el) return;
     el.textContent = text;
-    el.style.color = isSaving ? "#ffb020" : "#22d3a6";
+    el.style.color = isSaving ? "#ffb454" : "#7df5c9";
   }
+
+  const ALERT_SWITCH_MAP = [
+    ["cfg-v-landing", "enable_landing_callouts", "cfg-en-landing"],
+    ["cfg-v-braking", "enable_braking_alerts", null],
+    ["cfg-v-shield", "enable_shield_alerts", "cfg-en-shield"],
+    ["cfg-v-fuel", "enable_fuel_alerts", "cfg-en-fuel"],
+    ["cfg-v-quantum", "enable_quantum_alerts", null],
+    ["cfg-v-warnlights", "enable_warning_lights", "cfg-en-warnlights"],
+    ["cfg-v-vitals", "enable_vitals_alerts", "cfg-en-vitals"],
+    ["cfg-v-cm", "enable_countermeasure_alerts", "cfg-en-cm"],
+    ["cfg-v-cabin", "enable_cabin_env_alerts", null],
+    ["cfg-v-weapon", "enable_weapon_self_check", null],
+    ["cfg-v-contract", "enable_contract_alerts", null],
+    ["cfg-v-shipstate", "enable_ship_state_alerts", null],
+    ["cfg-v-egg", "enable_traffic_easter_egg", null],
+    ["cfg-v-gearcheck", "enable_gear_check", null],
+  ];
+
+  const SYNCED_CHECKBOX_PAIRS = [
+    ["cfg-tts-mute", "cfg-master-mute"],
+    ["cfg-sfx-enabled", "cfg-master-sfx"],
+    ["cfg-en-landing", "cfg-v-landing"],
+    ["cfg-en-shield", "cfg-v-shield"],
+    ["cfg-en-fuel", "cfg-v-fuel"],
+    ["cfg-en-vitals", "cfg-v-vitals"],
+    ["cfg-en-warnlights", "cfg-v-warnlights"],
+    ["cfg-en-cm", "cfg-v-cm"],
+  ];
 
   function setupTabs() {
     const buttons = document.querySelectorAll(".mg-nav-btn");
@@ -46,17 +74,17 @@
     const tts = cfg.tts || {};
     const ctrl = cfg.controls || {};
     const pips = ctrl.power_pips_hotkeys || {};
+    const mb = cfg.mobile_bridge || {};
 
     $("cfg-host").value = cfg.telemetry_host || "127.0.0.1";
     $("cfg-port").value = cfg.telemetry_port || 2942;
     $("cfg-passphrase").value = cfg.passphrase || "";
 
-    $("cfg-en-landing").checked = th.enable_landing_callouts !== false;
-    $("cfg-en-shield").checked = th.enable_shield_alerts !== false;
-    $("cfg-en-fuel").checked = th.enable_fuel_alerts !== false;
-    $("cfg-en-vitals").checked = th.enable_vitals_alerts !== false;
-    $("cfg-en-warnlights").checked = th.enable_warning_lights !== false;
-    $("cfg-en-cm").checked = th.enable_countermeasure_alerts !== false;
+    ALERT_SWITCH_MAP.forEach(([vId, key, tab2Id]) => {
+      const enabled = th[key] !== false;
+      if ($(vId)) $(vId).checked = enabled;
+      if (tab2Id && $(tab2Id)) $(tab2Id).checked = enabled;
+    });
 
     const nodes = Array.isArray(th.landing_callouts_m) ? th.landing_callouts_m : [100, 50, 30, 20, 10, 5, 2];
     $("cfg-landing-nodes").value = nodes.join(", ");
@@ -70,6 +98,16 @@
     setSlider("cfg-cooldown", "lbl-cooldown", th.cooldown_seconds ?? 8.0, " 秒");
     setSlider("cfg-fast-ms", "lbl-fast-ms", th.fast_refresh_ms ?? 100, " ms");
     setSlider("cfg-slow-ms", "lbl-slow-ms", th.slow_refresh_ms ?? 800, " ms");
+    if ($("cfg-v-egg-every") && $("cfg-v-egg-first")) {
+      const everySeat = th.easter_egg_every_seat !== false;
+      $("cfg-v-egg-every").checked = everySeat;
+      $("cfg-v-egg-first").checked = !everySeat;
+    }
+    if ($("cfg-v-gear-every") && $("cfg-v-gear-first")) {
+      const gearEvery = Boolean(th.gear_check_every_seat);
+      $("cfg-v-gear-every").checked = gearEvery;
+      $("cfg-v-gear-first").checked = !gearEvery;
+    }
     if ($("cfg-urgent-hp")) $("cfg-urgent-hp").checked = th.urgent_health_interrupt !== false;
     if ($("cfg-suit-mode")) $("cfg-suit-mode").value = th.suit_mode || "flight_suit";
     if ($("cfg-qt-drive")) $("cfg-qt-drive").value = th.quantum_drive || "auto";
@@ -84,15 +122,28 @@
     const ttsVoice = tts.voice_name || "zh-CN-XiaoyiNeural";
     const voiceSel = $("cfg-tts-voice");
     if (voiceSel) {
-      const val = ttsEngine === "soft_v2" ? "soft_v2|soft_v2" : ttsEngine === "sapi5" ? "sapi5|sapi5" : `edge_tts|${ttsVoice}`;
+      const val = ttsEngine === "beichen_1978_v2"
+        ? "beichen_1978_v2|beichen_1978_v2"
+        : ttsEngine === "soft_v2"
+          ? "soft_v2|soft_v2"
+          : ttsEngine === "sapi5"
+            ? "sapi5|sapi5"
+            : `edge_tts|${ttsVoice}`;
       voiceSel.value = [...voiceSel.options].some((o) => o.value === val) ? val : "edge_tts|zh-CN-XiaoyiNeural";
     }
     if ($("cfg-tts-fx")) $("cfg-tts-fx").value = tts.voice_fx || "titan_v2";
     setSlider("cfg-tts-rate", "lbl-tts-rate", tts.voice_rate ?? 190, "");
     setSlider("cfg-tts-vol", "lbl-tts-vol", Math.round((tts.voice_volume ?? 0.9) * 100), "%");
-    if ($("cfg-sfx-enabled")) $("cfg-sfx-enabled").checked = tts.sfx_enabled !== false;
+    const sfxEnabled = tts.sfx_enabled !== false;
+    const ttsMuted = Boolean(tts.mute);
+    if ($("cfg-sfx-enabled")) $("cfg-sfx-enabled").checked = sfxEnabled;
+    if ($("cfg-master-sfx")) $("cfg-master-sfx").checked = sfxEnabled;
     setSlider("cfg-sfx-vol", "lbl-sfx-vol", Math.round((tts.sfx_volume ?? 0.7) * 100), "%");
-    $("cfg-tts-mute").checked = Boolean(tts.mute);
+    $("cfg-tts-mute").checked = ttsMuted;
+    if ($("cfg-master-mute")) $("cfg-master-mute").checked = ttsMuted;
+
+    if ($("cfg-mobile-enabled")) $("cfg-mobile-enabled").checked = mb.enabled !== false;
+    if ($("cfg-mobile-port")) $("cfg-mobile-port").value = mb.port || 8787;
 
     if ($("cfg-ptt-enabled")) $("cfg-ptt-enabled").checked = ctrl.ptt_enabled !== false;
     $("cfg-ptt").value = ctrl.ptt_hotkey || "V";
@@ -157,12 +208,27 @@
         urgent_health_interrupt: $("cfg-urgent-hp") ? $("cfg-urgent-hp").checked : true,
         suit_mode: $("cfg-suit-mode")?.value || "flight_suit",
         quantum_drive: $("cfg-qt-drive")?.value || "auto",
-        enable_landing_callouts: $("cfg-en-landing").checked,
-        enable_shield_alerts: $("cfg-en-shield").checked,
-        enable_fuel_alerts: $("cfg-en-fuel").checked,
-        enable_vitals_alerts: $("cfg-en-vitals").checked,
-        enable_warning_lights: $("cfg-en-warnlights").checked,
-        enable_countermeasure_alerts: $("cfg-en-cm").checked,
+        enable_landing_callouts: $("cfg-v-landing") ? $("cfg-v-landing").checked : $("cfg-en-landing").checked,
+        enable_braking_alerts: $("cfg-v-braking") ? $("cfg-v-braking").checked : true,
+        enable_shield_alerts: $("cfg-v-shield") ? $("cfg-v-shield").checked : $("cfg-en-shield").checked,
+        enable_fuel_alerts: $("cfg-v-fuel") ? $("cfg-v-fuel").checked : $("cfg-en-fuel").checked,
+        enable_quantum_alerts: $("cfg-v-quantum") ? $("cfg-v-quantum").checked : true,
+        enable_warning_lights: $("cfg-v-warnlights") ? $("cfg-v-warnlights").checked : $("cfg-en-warnlights").checked,
+        enable_vitals_alerts: $("cfg-v-vitals") ? $("cfg-v-vitals").checked : $("cfg-en-vitals").checked,
+        enable_countermeasure_alerts: $("cfg-v-cm") ? $("cfg-v-cm").checked : $("cfg-en-cm").checked,
+        enable_cabin_env_alerts: $("cfg-v-cabin") ? $("cfg-v-cabin").checked : true,
+        enable_weapon_self_check: $("cfg-v-weapon") ? $("cfg-v-weapon").checked : true,
+        enable_contract_alerts: $("cfg-v-contract") ? $("cfg-v-contract").checked : true,
+        enable_ship_state_alerts: $("cfg-v-shipstate") ? $("cfg-v-shipstate").checked : true,
+        enable_traffic_easter_egg: $("cfg-v-egg") ? $("cfg-v-egg").checked : true,
+        easter_egg_every_seat: $("cfg-v-egg-every") ? $("cfg-v-egg-every").checked : true,
+        enable_gear_check: $("cfg-v-gearcheck") ? $("cfg-v-gearcheck").checked : true,
+        gear_check_every_seat: $("cfg-v-gear-every") ? $("cfg-v-gear-every").checked : false,
+      },
+      mobile_bridge: {
+        ...(currentConfig?.mobile_bridge || {}),
+        enabled: $("cfg-mobile-enabled") ? $("cfg-mobile-enabled").checked : true,
+        port: Math.max(1024, Math.min(65535, Number($("cfg-mobile-port")?.value) || 8787)),
       },
       controls: {
         ptt_enabled: $("cfg-ptt-enabled") ? $("cfg-ptt-enabled").checked : true,
@@ -196,6 +262,10 @@
       try {
         await api.save_config(next);
         setSaveStatus("配置已同步");
+        if (api.get_mobile_bridge_info) {
+          const mbInfo = await api.get_mobile_bridge_info();
+          if (mbInfo) renderMobileBridge(mbInfo);
+        }
       } catch (_err) {
         setSaveStatus("保存失败", true);
       }
@@ -227,9 +297,34 @@
       });
     });
 
+    const syncedIds = new Set();
+    SYNCED_CHECKBOX_PAIRS.forEach(([idA, idB]) => {
+      const elA = $(idA);
+      const elB = $(idB);
+      if (elA) syncedIds.add(idA);
+      if (elB) syncedIds.add(idB);
+      if (elA && elB) {
+        elA.addEventListener("change", () => {
+          elB.checked = elA.checked;
+          scheduleSave();
+        });
+        elB.addEventListener("change", () => {
+          elA.checked = elB.checked;
+          scheduleSave();
+        });
+      } else if (elA) {
+        elA.addEventListener("change", scheduleSave);
+      } else if (elB) {
+        elB.addEventListener("change", scheduleSave);
+      }
+    });
+
     const directIds = [
       "cfg-host", "cfg-port", "cfg-passphrase",
       "cfg-en-landing", "cfg-en-shield", "cfg-en-fuel", "cfg-en-vitals", "cfg-en-warnlights", "cfg-en-cm",
+      "cfg-v-landing", "cfg-v-braking", "cfg-v-shield", "cfg-v-fuel", "cfg-v-quantum", "cfg-v-warnlights",
+      "cfg-v-vitals", "cfg-v-cm", "cfg-v-cabin", "cfg-v-weapon", "cfg-v-contract", "cfg-v-shipstate", "cfg-v-egg", "cfg-v-egg-first", "cfg-v-egg-every", "cfg-v-gearcheck", "cfg-v-gear-first", "cfg-v-gear-every",
+      "cfg-master-mute", "cfg-master-sfx", "cfg-mobile-enabled", "cfg-mobile-port",
       "cfg-urgent-hp", "cfg-suit-mode", "cfg-qt-drive",
       "cfg-landing-nodes", "cfg-ds-key", "cfg-ds-url", "cfg-ds-model", "cfg-offline-fallback",
       "cfg-persona", "cfg-tts-voice", "cfg-tts-fx", "cfg-tts-mute", "cfg-sfx-enabled",
@@ -239,6 +334,7 @@
     ];
 
     directIds.forEach((id) => {
+      if (syncedIds.has(id)) return;
       const el = $(id);
       if (!el) return;
       const evt = el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input";
@@ -255,6 +351,41 @@
   }
 
   let lastSlowRenderAt = 0;
+
+  const SHIP_THEMES = [
+    { re: /drake|德雷克|cutlass|弯刀|corsair|海盗船|vulture|秃鹫|caterpillar|卡特彼勒|buccaneer|海盗|cutter|切割者|herald/i, name: "DRAKE", mint: "#ffba5a", mint2: "#e88d2a", rgb: "255, 186, 90" },
+    { re: /origin|起源|300i|315p|325a|350r|400i|600i|890|100i|125a|135c|m50/i, name: "ORIGIN", mint: "#82d8ff", mint2: "#38aef2", rgb: "130, 216, 255" },
+    { re: /crusader|十字军|hercules|大力神|c2|m2|a2|mercury|水星|ares|战神|spirit|战灵|c1|a1|e1|intrepid/i, name: "CRUSADER", mint: "#74b9ff", mint2: "#3b82f6", rgb: "116, 185, 255" },
+    { re: /rsi|罗伯茨|constellation|星座|polaris|北极星|aurora|极光|mantis|螳螂|scorpius|天蝎|zeus|宙斯|apollo|perseus/i, name: "RSI", mint: "#6ee7f5", mint2: "#28bdd4", rgb: "110, 231, 245" },
+    { re: /anvil|铁砧|hornet|大黄蜂|arrow|箭矢|carrack|克拉克|pisces|双鱼|c8|valkyrie|女武神|terrapin|水龟|hawk|猎鹰|gladiator|f8c|paladin/i, name: "ANVIL", mint: "#6bf0a8", mint2: "#28c776", rgb: "107, 240, 168" },
+    { re: /aegis|圣盾|gladius|短剑|avenger|复仇者|vanguard|先锋|sabre|军刀|eclipse|日蚀|retaliator|报复|redeemer|救赎|reclaimer|回收|hammerhead|锤头|idris/i, name: "AEGIS", mint: "#7df5c9", mint2: "#38dfae", rgb: "125, 245, 201" },
+    { re: /misc|mirai|麦斯|未来|freelancer|自由枪骑兵|prospector|探矿|starfarer|星际远航|hull|货船|fury|怒火|pulse|guardian|守卫/i, name: "MISC", mint: "#ffd166", mint2: "#e6a829", rgb: "255, 209, 102" },
+    { re: /kruger|克鲁格|merlin|梅林|archimedes|阿基米德|p-52|p-72|l-22|alpha wolf|头狼/i, name: "KRUGER", mint: "#8ef5e4", mint2: "#42d4be", rgb: "142, 245, 228" },
+    { re: /argo|阿尔戈|raft|mole|鼹鼠|srv|mpuv/i, name: "ARGO", mint: "#ff9f43", mint2: "#e67e22", rgb: "255, 159, 67" },
+    { re: /aopoa|gatac|xi'?an|希安|syulen|khartu|san'?tok|nox/i, name: "XI'AN", mint: "#ff7b9c", mint2: "#e84870", rgb: "255, 123, 156" },
+    { re: /banu|巴努|defender|防卫者|merchantman/i, name: "BANU", mint: "#a3f06c", mint2: "#6cc938", rgb: "163, 240, 108" },
+    { re: /esperia|vanduul|埃斯佩里亚|范杜尔|talon|利爪|prowler|徘徊者|glaive|长刀|scythe|镰刀|blade|刀锋/i, name: "ESPERIA", mint: "#ff7070", mint2: "#e04040", rgb: "255, 112, 112" },
+    { re: /consolidated|c\.?o\.?|联合外域|nomad|游牧|mustang|野马/i, name: "C.O.", mint: "#a78bfa", mint2: "#7c5dfa", rgb: "167, 139, 250" },
+  ];
+  let _lastShipThemeKey = "";
+
+  function applyShipTheme(shipName) {
+    const raw = String(shipName || "").trim();
+    const matched = SHIP_THEMES.find((t) => t.re.test(raw)) || {
+      name: "DEFAULT", mint: "#7df5c9", mint2: "#38dfae", rgb: "125, 245, 201",
+    };
+    if (matched.name === _lastShipThemeKey) return;
+    _lastShipThemeKey = matched.name;
+    const root = document.documentElement.style;
+    root.setProperty("--mint", matched.mint);
+    root.setProperty("--mint-2", matched.mint2);
+    root.setProperty("--cyan", matched.mint);
+    root.setProperty("--blue", matched.mint2);
+    root.setProperty("--border", `rgba(${matched.rgb}, 0.16)`);
+    root.setProperty("--border-strong", `rgba(${matched.rgb}, 0.36)`);
+    root.setProperty("--glow-mint", `0 0 18px rgba(${matched.rgb}, 0.22)`);
+    root.setProperty("--glow-cyan", `0 0 18px rgba(${matched.rgb}, 0.22)`);
+  }
 
   function renderState(s) {
     if (!s || typeof s !== "object") return;
@@ -293,11 +424,78 @@
       s.backend_source === "core.bridge" ? "后端: core/bridge" : "后端: UI Mock 兜底";
 
     $("ship-name").textContent = s.ship_name || "待机";
+    applyShipTheme(s.ship_name || "");
     $("gear-tag").textContent = s.landing_gear_down ? "起落架：放下" : "起落架：收起";
 
     const altVal = s.altitude_m;
     $("val-alt").innerHTML = altVal == null ? `-- <small>m</small>` : `${Number(altVal).toFixed(1)} <small>m</small>`;
     $("val-spd").innerHTML = `${Number(s.speed_mps || 0).toFixed(1)} <small>m/s</small>`;
+
+    // Attitude Gyroscope & Compass Rose update
+    const compassEl = $("gyro-compass-ring");
+    const pitchGroup = $("gyro-pitch-group");
+    const hdgTag = $("gyro-hdg-tag");
+    const pitchVal = $("gyro-pitch-val");
+    const gyroG = $("gyro-g-val");
+    const gyroBrake = $("gyro-brake-val");
+    const hLine = $("gyro-horizon-line");
+    const reticle = $("gyro-reticle");
+    if (compassEl && pitchGroup) {
+      const hdgNum = s.heading_deg != null && Number.isFinite(Number(s.heading_deg)) ? Number(s.heading_deg) : null;
+      if (hdgNum != null) {
+        compassEl.setAttribute("transform", `rotate(${(-hdgNum).toFixed(1)} 110 110)`);
+        const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+        const dirTxt = dirs[Math.round(((hdgNum % 360) + 360) % 360 / 45) % 8];
+        if (hdgTag) hdgTag.textContent = `HDG ${Math.round(hdgNum)}° ${dirTxt}`;
+      } else if (hdgTag) {
+        hdgTag.textContent = "HDG ---°";
+      }
+      const vsiNum = s.vertical_speed_mps != null ? Number(s.vertical_speed_mps) : 0;
+      const spdNum = s.speed_mps != null ? Number(s.speed_mps) : 0;
+      const eff = Math.max(spdNum, Math.abs(vsiNum));
+      const pitchDeg = eff > 0.8 ? (Math.asin(Math.max(-1, Math.min(1, vsiNum / eff))) * 180) / Math.PI : 0;
+      const dy = Math.max(-48, Math.min(48, pitchDeg * 1.2));
+      pitchGroup.setAttribute("transform", `translate(0 ${dy.toFixed(1)})`);
+      if (pitchVal) {
+        const pSign = pitchDeg > 0.2 ? "+" : "";
+        pitchVal.textContent = `${pSign}${pitchDeg.toFixed(1)}°`;
+        pitchVal.style.color = pitchDeg <= -25 || s.impact_risk === "pull_up" ? "#ff6666" : "";
+      }
+      const dangerPitch = pitchDeg <= -25 || s.impact_risk === "pull_up";
+      const accentStroke = dangerPitch ? "#ff6666" : "var(--mint)";
+      if (hLine) hLine.setAttribute("stroke", accentStroke);
+      if (reticle) reticle.setAttribute("stroke", accentStroke);
+      const gv = (s.vitals || {}).g_force;
+      if (gyroG) gyroG.textContent = `${Number(gv ?? 0).toFixed(2)} G`;
+      const bd = s.braking_distance_m;
+      if (gyroBrake) gyroBrake.textContent = bd != null && Number.isFinite(Number(bd)) ? `${Math.round(Number(bd))} m` : "-- m";
+      // Left SPD tape & Right VSI bidirectional tape
+      const spdFill = $("hud-spd-fill");
+      const spdValEl = $("hud-spd-val");
+      const spdCap = s.master_mode === "navigation" ? 1200 : 300;
+      const spdPct = Math.max(0, Math.min(100, (spdNum / spdCap) * 100));
+      if (spdFill) spdFill.style.height = `${spdPct.toFixed(1)}%`;
+      if (spdValEl) spdValEl.textContent = `${Math.round(spdNum)}`;
+      const vsiFill = $("hud-vsi-fill");
+      const vsiValEl = $("hud-vsi-val");
+      const vsiPct = Math.max(0, Math.min(50, (Math.abs(vsiNum) / 80) * 50));
+      if (vsiFill) {
+        if (vsiNum >= 0) {
+          vsiFill.style.top = `${(50 - vsiPct).toFixed(1)}%`;
+          vsiFill.style.height = `${vsiPct.toFixed(1)}%`;
+          vsiFill.style.background = "var(--mint)";
+        } else {
+          vsiFill.style.top = "50%";
+          vsiFill.style.height = `${vsiPct.toFixed(1)}%`;
+          vsiFill.style.background = vsiNum <= -20 ? "#ff6666" : "#ffb454";
+        }
+      }
+      if (vsiValEl) {
+        const vs = vsiNum > 0.4 ? "+" : "";
+        vsiValEl.textContent = `${vs}${Math.round(vsiNum)}`;
+        vsiValEl.style.color = vsiNum <= -20 ? "#ff6666" : vsiNum < -1 ? "#ffb454" : "";
+      }
+    }
 
     const vsiEl = $("val-vsi");
     if (vsiEl) {
@@ -311,7 +509,7 @@
         const diveTxt = dive != null && vsi < -1 ? ` · 俯冲 ${dive}°` : "";
         const ttiTxt = tti != null && s.impact_risk && s.impact_risk !== "safe" ? ` · 撞地 ${tti}s` : "";
         vsiEl.textContent = `${Number(vsi).toFixed(1)} m/s${diveTxt}${ttiTxt}`;
-        vsiEl.style.color = s.impact_risk === "pull_up" ? "#ff3b5c" : (s.impact_risk === "caution" ? "#ffb020" : "");
+        vsiEl.style.color = s.impact_risk === "pull_up" ? "#ff6666" : (s.impact_risk === "caution" ? "#ffb454" : "");
       }
     }
     const modeTag = $("val-mode-tag");
@@ -453,15 +651,46 @@
     if ($("val-thirst")) $("val-thirst").textContent = vit.thirst_pct != null ? `${Math.round(vit.thirst_pct)}%${fmtMin(vit.thirst_eta_s)}` : "--";
     if ($("val-g")) $("val-g").textContent = `${Number(vit.g_force ?? 0).toFixed(2)} G`;
 
+    const WARN_LABELS = {
+      PWR: "电源告警", PWR_CRITICAL: "电源危急",
+      WPN: "武器告警", WPN_CRITICAL: "武器危急",
+      THR: "推进器告警", THR_CRITICAL: "推进器危急",
+      SHLD: "护盾灯告警", SHLD_CRITICAL: "护盾灯危急",
+      COOL: "冷却告警", COOL_CRITICAL: "冷却危急",
+      QDRV: "量子引擎告警", QDRV_CRITICAL: "量子引擎危急",
+      RADR: "雷达告警", RADR_CRITICAL: "雷达危急",
+      PROX: "近地碰撞预警", PROX_CRITICAL: "严重碰撞预警",
+      HIT: "机体受击", HIT_CRITICAL: "机体严重受击",
+      MISL: "导弹来袭", MISL_CRITICAL: "导弹逼近危急",
+      SHIELD_LOW: "护盾偏低", SHIELD_CRITICAL: "护盾濒临失效",
+      SHIELD_BREACH_ETA: "护盾即将击穿",
+      HULL_DAMAGED: "船体受损", HULL_CRITICAL: "船体严重受损", HULL_DESTROYED: "飞船严重损毁",
+      PULL_UP: "立即拉起！", SINK_RATE: "下降过快",
+      HYDROGEN_LOW: "氢燃料不足", QUANTUM_LOW: "量子燃料不足",
+      HEALTH_LOW: "生命值偏低", OXYGEN_LOW: "血氧偏低",
+      G_FORCE_HIGH: "高过载/黑视警告", BODY_TEMP_HIGH: "体温过高", BODY_TEMP_LOW: "体温过低",
+      FLARES_LOW: "热诱弹偏低", NOISE_LOW: "噪声干扰弹偏低",
+      CABIN_FIRE: "疑似舱内起火！", CABIN_COLD: "舱内失温",
+      ENG_DAMAGED: "引擎受损失效", PWR_DAMAGED: "主电源受损失效",
+      LIFE_SUPPORT_DAMAGED: "维生系统受损", GRAVITY_GEN_DAMAGED: "人工重力受损",
+      ACTOR_DOWNED: "驾驶员倒地", LOW_ALTITUDE: "低空预警",
+    };
+    const CRIT_SET = new Set([
+      "PULL_UP", "HULL_DESTROYED", "HULL_CRITICAL", "CABIN_FIRE",
+      "G_FORCE_HIGH", "ENG_DAMAGED", "PWR_DAMAGED", "ACTOR_DOWNED",
+      "SHIELD_BREACH_ETA",
+    ]);
     const warnBar = $("warnings-bar");
     const warns = Array.isArray(s.warnings) ? s.warnings : [];
     if (!warns.length) {
-      warnBar.innerHTML = `<span class="warn-chip ok">ALL SYSTEMS NOMINAL</span>`;
+      warnBar.innerHTML = `<span class="warn-chip ok">全系统正常 · NOMINAL</span>`;
     } else {
       warnBar.innerHTML = warns
         .map((w) => {
-          const isCrit = String(w).includes("CRITICAL");
-          return `<span class="warn-chip ${isCrit ? "crit" : "amber"}">${escapeHtml(w)}</span>`;
+          const code = String(w);
+          const isCrit = code.includes("CRITICAL") || CRIT_SET.has(code);
+          const label = WARN_LABELS[code] || code;
+          return `<span class="warn-chip ${isCrit ? "crit" : "amber"}" title="${escapeHtml(code)}">${escapeHtml(label)}</span>`;
         })
         .join("");
     }
@@ -481,6 +710,10 @@
         )
         .join("");
       if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+
+      if (s.mobile_bridge) {
+        renderMobileBridge(s.mobile_bridge);
+      }
     }
 
     const actionEl = $("action-list");
@@ -496,6 +729,58 @@
           if (api) await api.trigger_action(btn.dataset.action);
         });
       });
+    }
+  }
+
+  function renderMobileBridge(mb) {
+    if (!mb || typeof mb !== "object") return;
+    const statusEl = $("mobile-bridge-status");
+    const urlsEl = $("mobile-bridge-urls");
+    const codeEl = $("mobile-bridge-code");
+    const clientsEl = $("mobile-bridge-clients");
+    const cardBadge = $("plugin-mobile-badge");
+    const cardMeta = $("plugin-mobile-meta");
+
+    const running = Boolean(mb.running);
+    const statusTargets = [statusEl, cardBadge].filter(Boolean);
+    for (const el of statusTargets) {
+      if (mb.error) {
+        el.textContent = "异常";
+        el.className = "status-pill bad";
+      } else if (running) {
+        el.textContent = "运行中";
+        el.className = "status-pill ok";
+      } else {
+        el.textContent = "未启动";
+        el.className = "status-pill off";
+      }
+    }
+    if (cardMeta) {
+      const cnt = Number.isFinite(Number(mb.clients)) ? Number(mb.clients) : 0;
+      cardMeta.textContent = `端口 ${mb.port || 8787} · ${cnt} 台在线`;
+    }
+
+    if (urlsEl) {
+      const urls = Array.isArray(mb.urls)
+        ? mb.urls.filter(Boolean)
+        : (mb.url ? [mb.url] : []);
+      if (urls.length) {
+        urlsEl.dataset.primaryUrl = urls[0];
+        urlsEl.innerHTML = urls.map((u) => `<div>${escapeHtml(u)}</div>`).join("");
+      } else {
+        urlsEl.dataset.primaryUrl = "";
+        urlsEl.textContent = running ? `http://127.0.0.1:${mb.port || 8787}` : "未启动或等待局域网地址...";
+      }
+    }
+
+    if (codeEl) {
+      const code = mb.pair_code || mb.pairing_code || mb.code || "";
+      codeEl.textContent = code ? String(code) : "------";
+    }
+
+    if (clientsEl) {
+      const count = Number(mb.clients ?? mb.client_count ?? mb.connected_clients ?? 0);
+      clientsEl.textContent = `${Number.isFinite(count) ? count : 0} 台`;
     }
   }
 
@@ -604,6 +889,202 @@
       pttBtn.addEventListener("mousedown", startHold);
       window.addEventListener("mouseup", endHold);
     }
+
+    const setAllAlerts = (enabled) => {
+      ALERT_SWITCH_MAP.forEach(([vId, _key, tab2Id]) => {
+        if ($(vId)) $(vId).checked = enabled;
+        if (tab2Id && $(tab2Id)) $(tab2Id).checked = enabled;
+      });
+      scheduleSave();
+    };
+    const btnAllOn = $("btn-alerts-all-on");
+    if (btnAllOn) btnAllOn.addEventListener("click", () => setAllAlerts(true));
+    const btnAllOff = $("btn-alerts-all-off");
+    if (btnAllOff) btnAllOff.addEventListener("click", () => setAllAlerts(false));
+
+    // Plugin Hub Level 1 <-> Level 2 navigation
+    const pluginList = $("plugin-hub-list");
+    const pluginMobile = $("plugin-detail-mobile");
+    const showPluginList = () => {
+      if (pluginList) pluginList.hidden = false;
+      if (pluginMobile) pluginMobile.hidden = true;
+    };
+    const openPluginDetail = (name) => {
+      if (name === "mobile") {
+        if (pluginList) pluginList.hidden = true;
+        if (pluginMobile) pluginMobile.hidden = false;
+        refreshStarBoxPlugin(false);
+      }
+    };
+    document.querySelectorAll("[data-open-plugin]").forEach((el) => {
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        openPluginDetail(el.dataset.openPlugin);
+      });
+    });
+    const backBtn = $("btn-plugin-back");
+    if (backBtn) backBtn.addEventListener("click", showPluginList);
+    document.querySelectorAll('.mg-nav-btn[data-tab="plugins"]').forEach((btn) => {
+      btn.addEventListener("click", showPluginList);
+    });
+
+    // StarBox GitHub one-click download & update
+    let _sbLatestUrl = "";
+    let _sbLatestVer = "";
+    async function refreshStarBoxPlugin(checkRemote) {
+      const api = getApi();
+      if (!api) return;
+      const stEl = $("sb-apk-status");
+      const locEl = $("sb-local-info");
+      const latEl = $("sb-latest-ver");
+      const lanEl = $("sb-lan-apk-url");
+      const msgEl = $("sb-dl-msg");
+      const dlBtn = $("btn-sb-download");
+      try {
+        const res = checkRemote && api.check_starbox_update
+          ? await api.check_starbox_update()
+          : (api.get_starbox_plugin_status ? await api.get_starbox_plugin_status() : null);
+        if (!res) return;
+        const installed = Boolean(res.installed);
+        if (stEl) {
+          if (res.update_available) {
+            stEl.textContent = "有新版本";
+            stEl.className = "status-pill warn";
+          } else if (installed) {
+            stEl.textContent = "已下载";
+            stEl.className = "status-pill ok";
+          } else {
+            stEl.textContent = "未下载";
+            stEl.className = "status-pill off";
+          }
+        }
+        if (locEl) {
+          locEl.textContent = installed
+            ? `已安装 ${res.local_version || "本地版"} (${res.apk_size_mb || "?"} MB)`
+            : "尚未下载（可选安装）";
+        }
+        if (latEl && checkRemote) {
+          if (res.ok && res.latest) {
+            _sbLatestVer = res.latest;
+            _sbLatestUrl = res.apk_url || "";
+            latEl.textContent = "v" + res.latest;
+          } else {
+            latEl.textContent = "检查失败";
+          }
+        }
+        if (lanEl) {
+          const primary = ($("mobile-bridge-urls") && $("mobile-bridge-urls").dataset.primaryUrl) || "";
+          lanEl.textContent = installed && primary ? `${primary.replace(/\/$/, "")}/StarBox.apk` : "下载后自动生成";
+        }
+        if (dlBtn) {
+          dlBtn.textContent = installed ? "检查并更新 StarBox.apk" : "一键下载 StarBox.apk";
+        }
+        if (msgEl && checkRemote) {
+          msgEl.textContent = res.ok ? (res.update_available ? `发现新版本 v${res.latest}，可一键更新` : "当前已是最新或可随时下载") : (res.error || "GitHub 连接失败");
+        }
+      } catch (err) {
+        if (msgEl) msgEl.textContent = "检查状态失败";
+      }
+    }
+    const btnSbCheck = $("btn-sb-check");
+    if (btnSbCheck) {
+      btnSbCheck.addEventListener("click", async () => {
+        const msgEl = $("sb-dl-msg");
+        if (msgEl) msgEl.textContent = "正在查询 GitHub 最新版本...";
+        await refreshStarBoxPlugin(true);
+      });
+    }
+    const btnSbDl = $("btn-sb-download");
+    if (btnSbDl) {
+      btnSbDl.addEventListener("click", async () => {
+        const api = getApi();
+        const msgEl = $("sb-dl-msg");
+        if (!api || !api.download_starbox_apk) return;
+        btnSbDl.disabled = true;
+        if (msgEl) msgEl.textContent = "正在从 GitHub 下载 StarBox.apk 到本地 plugins/StarBox/ ...";
+        try {
+          const res = await api.download_starbox_apk(_sbLatestUrl, _sbLatestVer);
+          if (res && res.ok) {
+            if (msgEl) msgEl.textContent = `下载成功！v${res.version || ""} (${res.apk_size_mb || "?"} MB)，手机可直链安装`;
+            await refreshStarBoxPlugin(false);
+          } else {
+            if (msgEl) msgEl.textContent = (res && res.error) ? `下载失败：${res.error}` : "下载失败，请检查网络";
+          }
+        } finally {
+          btnSbDl.disabled = false;
+        }
+      });
+    }
+
+    const btnVcBridge = $("btn-mode-vc-bridge");
+    const btnOrigStarbox = $("btn-mode-orig-starbox");
+    const modeMsgEl = $("mobile-mode-msg");
+    if (btnVcBridge) {
+      btnVcBridge.addEventListener("click", async () => {
+        const mbToggle = $("cfg-mobile-enabled");
+        if (mbToggle && !mbToggle.checked) {
+          mbToggle.checked = true;
+          await persistConfig();
+        }
+        if (modeMsgEl) modeMsgEl.textContent = "已切换为 VerseCopilot 内置中转模式（手机控船与语音联动已开启）";
+      });
+    }
+    if (btnOrigStarbox) {
+      btnOrigStarbox.addEventListener("click", async () => {
+        const api = getApi();
+        const mbToggle = $("cfg-mobile-enabled");
+        if (mbToggle) mbToggle.checked = false;
+        if (api && api.launch_original_starbox) {
+          const res = await api.launch_original_starbox();
+          if (modeMsgEl) modeMsgEl.textContent = (res && res.message) || "已释放 8787 端口，可直接使用原版星盒桥接。";
+          if (api.get_mobile_bridge_info) {
+            const mbInfo = await api.get_mobile_bridge_info();
+            if (mbInfo) renderMobileBridge(mbInfo);
+          }
+        } else {
+          await persistConfig();
+          if (modeMsgEl) modeMsgEl.textContent = "已关闭内置桥接并释放端口，可使用原版星盒桥接。";
+        }
+      });
+    }
+
+    const copyBtn = $("btn-copy-mobile-url");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", async () => {
+        const urlsEl = $("mobile-bridge-urls");
+        const url = (urlsEl && (urlsEl.dataset.primaryUrl || urlsEl.textContent.trim())) || "";
+        if (!url || !url.startsWith("http")) return;
+        let copied = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(url);
+            copied = true;
+          }
+        } catch (_err) {
+          copied = false;
+        }
+        if (!copied) {
+          const ta = document.createElement("textarea");
+          ta.value = url;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand("copy");
+            copied = true;
+          } catch (_err) {
+            copied = false;
+          }
+          document.body.removeChild(ta);
+        }
+        const orig = copyBtn.textContent;
+        copyBtn.textContent = copied ? "已复制 ✓" : "复制失败";
+        setTimeout(() => {
+          copyBtn.textContent = orig;
+        }, 1600);
+      });
+    }
   }
 
   async function init() {
@@ -614,11 +1095,13 @@
     const api = getApi();
     if (!api) return;
 
-    const [meta, cfg, mics] = await Promise.all([
+    const [meta, cfg, mics, mbInfo] = await Promise.all([
       api.get_meta(),
       api.get_config(),
       api.list_microphones ? api.list_microphones() : Promise.resolve([]),
+      api.get_mobile_bridge_info ? api.get_mobile_bridge_info() : Promise.resolve(null),
     ]);
+    if (mbInfo) renderMobileBridge(mbInfo);
     const micSel = $("cfg-mic-device");
     if (micSel && Array.isArray(mics)) {
       micSel.innerHTML = `<option value="">系统默认麦克风</option>` +
@@ -628,13 +1111,20 @@
       $("app-version").textContent = `v${meta.version}`;
       $("about-meta").textContent = `版本 v${meta.version} | 配置文件: ${meta.config_path}`;
     }
-    if (meta?.soft_v2) {
+    const hasLocalVoice = Boolean(meta?.soft_v2 || meta?.beichen_1978_v2);
+    if (hasLocalVoice) {
       const voice = $("cfg-tts-voice");
       const fx = $("cfg-tts-fx");
-      voice.prepend(new Option("低电音 V2 · 本地舰载男声", "soft_v2|soft_v2"));
+      if (meta?.soft_v2) {
+        voice.prepend(new Option("低电音 V2 · 本地舰载男声", "soft_v2|soft_v2"));
+      }
+      if (meta?.beichen_1978_v2) {
+        voice.prepend(new Option("北辰 1978 V2 · 独立离线女声（原声去振荡）", "beichen_1978_v2|beichen_1978_v2"));
+      }
       const syncEffect = () => {
-        fx.disabled = voice.value === "soft_v2|soft_v2";
-        if (fx.disabled) fx.value = "none";
+        const isStandalone = voice.value === "soft_v2|soft_v2" || voice.value === "beichen_1978_v2|beichen_1978_v2";
+        fx.disabled = isStandalone;
+        if (isStandalone) fx.value = "none";
       };
       voice.addEventListener("change", syncEffect);
       if (cfg) populateConfig(cfg);

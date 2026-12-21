@@ -59,6 +59,7 @@ class FastAlerts:
         self._qt_short_jump = False
         self._qt_jump_start = None
         self._ship_qt_burn = {}
+        self._ship_max_weapons = {}
         self._prev_gear = None
         self._prev_lights_on = None
         self._prev_nv = None
@@ -77,6 +78,9 @@ class FastAlerts:
         self._last_g_at = None
         self._sink_since = None
         self._decel_warned = False
+        self._prev_heading = None
+        self._heading_deltas = []
+        self._g_osc_window = []
         self._h2_window = []
         self._hunger_window = []
         self._thirst_window = []
@@ -85,7 +89,10 @@ class FastAlerts:
         self._in_atmosphere = None
         self._atmo_exit_soon_announced = False
         self._qt_overtime_warned = False
+        self._qt_nav_stalled_since = None
+        self._qt_fault_warned = False
         self._gear_check_pending = True
+        self._traffic_egg_pending = True
         self._online_announced = False
         self._online_first_seen = None
         self._prev_outdoor = None
@@ -111,6 +118,13 @@ class FastAlerts:
         self._suppress_until = {}
         self.warnings = []
 
+    def update_config(self, thresholds=None) -> None:
+        """Hot-update alert toggles and thresholds without resetting live flight state."""
+        self.cfg = thresholds or {}
+        self.cooldown = max(0, _float(self.cfg.get("cooldown_seconds"), 8))
+        heights = self.cfg.get("landing_callouts_m", [100, 50, 40, 30, 20, 10, 5, 2])
+        self.heights = sorted({_float(h, 0) for h in heights if _float(h, 0) > 0})
+
     def suppress_state_announcement(self, key: str, seconds: float = 3.5, *, now=None) -> None:
         """Avoid double-speaking when a voice command already announced the state change."""
         t = time.monotonic() if now is None else now
@@ -123,7 +137,30 @@ class FastAlerts:
         self.warnings = list(dict.fromkeys(snapshot.get("warnings", [])))
         messages = []
 
+        def _code_enabled(code: str) -> bool:
+            if code == "APPROACH_DECEL":
+                return bool(cfg.get("enable_braking_alerts", True))
+            if code.startswith("QT_"):
+                if code == "QT_CONTRACT_OVERTIME" and not cfg.get("enable_contract_alerts", True):
+                    return False
+                return bool(cfg.get("enable_quantum_alerts", True))
+            if code in ("STATE_ENTER_SEAT", "STATE_LEAVE_SEAT", "ENV_OUTDOOR", "ENV_INDOOR", "CABIN_FIRE", "CABIN_COLD"):
+                return bool(cfg.get("enable_cabin_env_alerts", True))
+            if code in ("WEAPON_SELF_CHECK", "WEAPON_SELF_CHECK_START"):
+                return bool(cfg.get("enable_weapon_self_check", True))
+            if code.startswith(("CONTRACT_", "CRIMESTAT_")) or code == "UEC_RECEIVED":
+                return bool(cfg.get("enable_contract_alerts", True))
+            if code == "TRAFFIC_SAFETY_EGG":
+                return bool(cfg.get("enable_traffic_easter_egg", True))
+            if code == "PREFLIGHT_GEAR_CHECK":
+                return bool(cfg.get("enable_gear_check", True))
+            if code.startswith(("STATE_", "ATMO_", "MODE_", "SERVICE_", "LIFE_SUPPORT_", "GRAVITY_GEN_")) or code == "BOOST_CRITICAL":
+                return bool(cfg.get("enable_ship_state_alerts", True))
+            return True
+
         def emit(code, message, *, indicator=True):
+            if not _code_enabled(code):
+                return
             if indicator and code not in self.warnings:
                 self.warnings.append(code)
             if now - self._last.get(code, -math.inf) >= self.cooldown:
@@ -180,6 +217,15 @@ class FastAlerts:
             if rad is not None and rad > 0.1:
                 parts.append("注意检测到环境辐射")
             return parts
+
+        if snapshot.get("connected") is True and snapshot.get("mode") == "live":
+            p_handle = (snapshot.get("player_name") or "").strip()
+            if p_handle:
+                try:
+                    from .ship_specs import prefetch_citizen_rank_async
+                    prefetch_citizen_rank_async(p_handle)
+                except Exception:
+                    pass
 
         # Online greeting & environment briefing on live connection (wait up to 1.5s for initial location/env)
         if snapshot.get("connected") is False:
@@ -240,10 +286,10 @@ class FastAlerts:
             hp_int = max(0, int(round(hull_hp)))
             if hull_hp <= 5.0 and self._hull_stage_reported > 5:
                 self._hull_stage_reported = 5
-                emit("HULL_DESTROYED", "警告，飞船严重损毁，动力已失效！")
+                emit("HULL_DESTROYED", "警告，飞船严重损毁，动力已失效，请立即检查机体状态！")
             elif hull_hp <= 30.0 and self._hull_stage_reported > 30:
                 self._hull_stage_reported = 30
-                emit("HULL_CRITICAL", f"警告，船体严重受损，完整度剩余{hp_int}%！")
+                emit("HULL_CRITICAL", f"警告，船体严重受损，完整度剩余{hp_int}%，请立即检查飞船并尽快维修！")
             elif hull_hp <= 60.0 and self._hull_stage_reported > 60:
                 self._hull_stage_reported = 60
                 emit("HULL_DAMAGED", f"注意，船体受损，完整度剩余{hp_int}%。")
@@ -317,6 +363,49 @@ class FastAlerts:
             ):
                 self._decel_warned = True
                 emit("APPROACH_DECEL", "当前空速偏高，已进入建议减速距离，请提前减速进近。", indicator=False)
+
+            # Damaged-ship torque-imbalance spin detector:
+            # Channel 1 (planetary): 2.2s sliding heading yaw-rate window
+            # Channel 2 (deep space / roll tumble): 2.5s G-force oscillation swing & total variation
+            hdg = snapshot.get("heading_deg")
+            g_cur = (snapshot.get("vitals") or {}).get("g_force")
+            thr_bad = any(w in ("THR", "THR_CRITICAL") for w in raw_warnings_all)
+            ship_hurt = thr_bad or (hull_hp is not None and hull_hp < 85.0)
+            if (
+                snapshot.get("mode") == "live"
+                and snapshot.get("pilot") is True
+                and snapshot.get("is_landed") is not True
+                and snapshot.get("quantum_state") != "traveling"
+                and ship_hurt
+            ):
+                if hdg is not None:
+                    if self._prev_heading is not None:
+                        d_deg = ((hdg - self._prev_heading + 540.0) % 360.0) - 180.0
+                        if abs(d_deg) > 0.01:
+                            self._heading_deltas.append((now, d_deg))
+                    self._prev_heading = hdg
+                    self._heading_deltas = [(t0, d0) for t0, d0 in self._heading_deltas if now - t0 <= 2.2]
+                    if len(self._heading_deltas) >= 3:
+                        span = now - self._heading_deltas[0][0]
+                        net_deg = sum(d0 for _, d0 in self._heading_deltas)
+                        if span >= 1.0 and abs(net_deg) >= 55.0 and (abs(net_deg) / span) >= 25.0:
+                            if net_deg > 0:
+                                emit("TORQUE_SPIN", "警告，检测到机体向右持续异常自转，疑似右侧推进器受损导致力矩失衡，请注意稳住姿态并减速！")
+                            else:
+                                emit("TORQUE_SPIN", "警告，检测到机体向左持续异常自转，疑似左侧推进器受损导致力矩失衡，请注意稳住姿态并减速！")
+                if g_cur is not None:
+                    self._g_osc_window.append((now, float(g_cur)))
+                    self._g_osc_window = [(t0, g0) for t0, g0 in self._g_osc_window if now - t0 <= 2.5]
+                    if len(self._g_osc_window) >= 6 and (now - self._g_osc_window[0][0]) >= 0.8:
+                        g_vals = [g0 for _, g0 in self._g_osc_window]
+                        g_swing = max(g_vals) - min(g_vals)
+                        g_tv = sum(abs(g_vals[i] - g_vals[i - 1]) for i in range(1, len(g_vals)))
+                        if g_swing >= 1.2 and g_tv >= 3.5:
+                            emit("TORQUE_SPIN", "警告，检测到机体姿态剧烈震荡自转，疑似推进器受损导致力矩失衡，请注意稳住姿态并减速！")
+            else:
+                self._prev_heading = hdg
+                self._heading_deltas.clear()
+                self._g_osc_window.clear()
 
             # EGPWS Mode 3: Don't Sink! (losing altitude shortly after takeoff)
             if (now - self._takeoff_at) <= 12.0 and alt is not None and 8.0 <= alt <= 200.0 and v_down >= 6.0:
@@ -499,16 +588,16 @@ class FastAlerts:
                 self._last_g_at = now
                 is_neg = force is not None and force < 0
                 if suit_mode == "flight_suit":
-                    g_onset, g_rate, g_instant = (3.8, 0.24, 6.5) if is_neg else (6.5, 0.16, 10.5)
+                    g_onset, g_rate, g_instant = (2.8, 0.36, 5.2) if is_neg else (5.0, 0.28, 8.5)
                 elif suit_mode == "combat_armor":
-                    g_onset, g_rate, g_instant = (3.0, 0.30, 5.5) if is_neg else (5.2, 0.22, 8.5)
+                    g_onset, g_rate, g_instant = (2.4, 0.42, 4.5) if is_neg else (4.2, 0.34, 7.2)
                 else:
-                    g_onset, g_rate, g_instant = (3.4, 0.27, 6.0) if is_neg else (6.0, 0.19, 9.5)
+                    g_onset, g_rate, g_instant = (2.6, 0.39, 4.8) if is_neg else (4.6, 0.31, 8.0)
                 if force is not None and abs(force) >= g_onset:
                     excess = abs(force) - g_onset + 0.5
                     delta = excess * g_rate * dt_g
                     self._gloc_strain = max(-1.2, min(1.2, self._gloc_strain + (-delta if is_neg else delta)))
-                    if abs(force) >= g_instant or abs(self._gloc_strain) >= 0.75:
+                    if abs(force) >= g_instant or abs(self._gloc_strain) >= 0.62:
                         if is_neg:
                             emit("G_FORCE_HIGH", "负过载警告，注意红视，立即松杆！")
                         else:
@@ -813,22 +902,74 @@ class FastAlerts:
                 emit("ACTOR_DOWNED", "警告，驾驶员已倒地，请求医疗救援！")
             if snapshot.get("actor_dead") is True:
                 self._gear_check_pending = True
+                self._traffic_egg_pending = True
             if snapshot.get("actor_respawned") is True:
                 self._gear_check_pending = True
+                self._traffic_egg_pending = True
                 emit("ACTOR_RESPAWNED", "生命体征已恢复，欢迎重新上线。", indicator=False)
 
             # First time sitting in pilot seat after login or death/respawn (excluding planetary surface outposts)
             entered_cockpit = snapshot.get("entered_seat") is True or (
                 snapshot.get("pilot") is True and self._prev_pilot is False
             )
-            if entered_cockpit and self._gear_check_pending:
+            egg_enabled = bool(cfg.get("enable_traffic_easter_egg", True))
+            egg_every_seat = bool(cfg.get("easter_egg_every_seat", True))
+            gear_check_enabled = bool(cfg.get("enable_gear_check", True))
+            gear_every_seat = bool(cfg.get("gear_check_every_seat", False))
+            p_handle = (snapshot.get("player_name") or "").strip()
+            should_fire_egg = entered_cockpit and egg_enabled and bool(p_handle) and (
+                egg_every_seat or self._traffic_egg_pending
+            )
+            should_fire_gear = entered_cockpit and gear_check_enabled and (
+                gear_every_seat or self._gear_check_pending
+            )
+            if should_fire_egg:
+                self._traffic_egg_pending = False
+                if should_fire_gear:
+                    self._gear_check_pending = False
+                rank_zh = "星际公民"
+                spoken_name = p_handle
+                is_ground = False
+                try:
+                    from .ship_specs import get_cached_citizen_rank, handle_to_spoken_zh, is_ground_vehicle
+                    rank_zh = get_cached_citizen_rank(p_handle)
+                    spoken_name = handle_to_spoken_zh(p_handle) or p_handle
+                    is_ground = is_ground_vehicle(snapshot.get("ship_name") or "", snapshot)
+                except Exception:
+                    pass
+                juris = (snapshot.get("jurisdiction") or "").strip()
+                raw_loc = (snapshot.get("location_name") or "").strip()
+                loc_clean = re.sub(r"\s*\([^)]*\)\s*", "", raw_loc).strip()
+                is_lawless = (
+                    not juris
+                    or any(k in f"{juris} {raw_loc}".lower() for k in ("pyro", "派罗", "unclaimed", "lawless", "无政府", "法外", "grim", "格里姆"))
+                )
+                authority = "联合地球帝国北京第三区交通委" if (is_lawless or not loc_clean) else f"{loc_clean}交通委"
+                slogan = (
+                    "道路千万条，安全第一条，行车不规范，亲人两行泪。"
+                    if is_ground
+                    else "航道千万条，安全第一条。飞行不规范。亲人两行泪。"
+                )
+                emit(
+                    "TRAFFIC_SAFETY_EGG",
+                    f"{rank_zh}，{spoken_name}，{authority}提醒您：{slogan}",
+                    indicator=False,
+                )
+                if should_fire_gear:
+                    emit(
+                        "PREFLIGHT_GEAR_CHECK",
+                        "请检查补给品，弹药、医疗枪、牵引枪和打捞装置已准备就绪。",
+                        indicator=False,
+                    )
+            elif should_fire_gear:
+                # Easter egg OFF (or not triggered this time): announce gear check
                 loc_txt = f"{snapshot.get('location_path') or ''} {snapshot.get('location_name') or ''}".lower()
                 is_surface_outpost = any(k in loc_txt for k in (
                     "outpost", "mining", "shubin", "shelter", "bunker", "facility",
                     "depot", "distribution", "cave", "wreck", "前哨", "矿场", "哨站",
                     "运营中心", "救援", "设施", "地下", "基地", "地表",
                 ))
-                if not is_surface_outpost:
+                if gear_every_seat or not is_surface_outpost:
                     self._gear_check_pending = False
                     emit(
                         "PREFLIGHT_GEAR_CHECK",
@@ -1043,6 +1184,26 @@ class FastAlerts:
 
         # Mode & Quantum transition announcements (only active while in NAV/quantum; resets cleanly when leaving NAV)
         cur_mode = snapshot.get("master_mode")
+        # Detect damaged / unpowered quantum drive when in NAV mode but spooling stays stuck at 0% for >=3.5s
+        qt_fuel_check = (snapshot.get("fuel") or {}).get("quantum_pct")
+        if (
+            snapshot.get("mode") == "live"
+            and snapshot.get("pilot") is True
+            and cur_mode == "navigation"
+            and snapshot.get("powerplants_on") is True
+            and (qt_fuel_check is None or qt_fuel_check > 1.0)
+            and snapshot.get("quantum_state") in (None, "", "off", "idle")
+            and (snapshot.get("quantum_spool_pct") or 0) <= 0.1
+        ):
+            if self._qt_nav_stalled_since is None:
+                self._qt_nav_stalled_since = now
+            elif not self._qt_fault_warned and (now - self._qt_nav_stalled_since) >= 3.5:
+                self._qt_fault_warned = True
+                emit("QDRV_FAULT", "警告，导航模式下量子引擎无法预热，疑似量子驱动受损或未供电，请检查飞船状态！")
+        else:
+            self._qt_nav_stalled_since = None
+            if (snapshot.get("quantum_spool_pct") or 0) > 1.0 or cur_mode != "navigation":
+                self._qt_fault_warned = False
         if cur_mode and self._prev_master_mode and cur_mode != self._prev_master_mode:
             if cur_mode == "navigation":
                 emit("MODE_NAV", "已切换至导航模式，量子驱动正在预热，等待航线锁定。", indicator=False)
@@ -1122,6 +1283,8 @@ class FastAlerts:
                 return eff_eta, f"，当前量子燃料剩余{int(round(qt_fuel_now))}%"
 
             def _emit_qt(code: str, msg: str) -> None:
+                if not cfg.get("enable_quantum_alerts", True):
+                    return
                 # Short hops can occur back-to-back within a few seconds; use a tight 1.2s debounce instead of 8s cooldown.
                 if now - self._last.get(code, -math.inf) >= 1.2:
                     self._last[code] = now
@@ -1253,6 +1416,13 @@ class FastAlerts:
                     self._cm_zero_since.clear()
                     if cur_pilot is True or snapshot.get("entered_seat") is True:
                         self._weapon_brief_pending = True
+                        emit("WEAPON_SELF_CHECK_START", "飞船系统正在自检中，请稍候。", indicator=False)
+                        if ship_name:
+                            try:
+                                from .ship_specs import prefetch_ship_spec_async
+                                prefetch_ship_spec_async(ship_name)
+                            except Exception:
+                                pass
                 if cur_pilot is False:
                     self._weapon_brief_pending = False
                 if cur_pilot is not None:
@@ -1295,14 +1465,34 @@ class FastAlerts:
                     self._prev_cm[key] = count
             if restocked:
                 emit("SERVICE_RESTOCK", "反制弹药补给完成。", indicator=False)
-            # Professional weapon-group & countermeasures check once power/seat telemetry settles.
+            # Professional ship damage, weapon-group & countermeasures self-check once power/seat telemetry settles.
             if is_live and self._weapon_brief_pending and not settling and cur_pilot is True:
                 wp = snapshot.get("weapons") or {}
                 total_w = int(wp.get("total") or 0)
                 ready_w = int(wp.get("ready") or 0)
                 preset_raw = (wp.get("preset") or "").strip()
-                if total_w > 0 or preset_raw:
+                hull_now = snapshot.get("hull_health_pct")
+                crit_lights = [w for w in self.warnings if w.endswith("_CRITICAL")]
+                if total_w > 0 or preset_raw or (hull_now is not None and hull_now < 95.0) or crit_lights:
                     self._weapon_brief_pending = False
+                    ship_id_key = (snapshot.get("ship_name") or "__default__").strip()
+                    prev_max_w = self._ship_max_weapons.get(ship_id_key, 0)
+                    if total_w > prev_max_w:
+                        self._ship_max_weapons[ship_id_key] = total_w
+                        prev_max_w = total_w
+                    stock_w = 0
+                    try:
+                        from .ship_specs import get_cached_ship_spec
+                        spec = get_cached_ship_spec(ship_id_key)
+                        if spec and isinstance(spec.get("pilot_weapons"), int):
+                            stock_w = int(spec["pilot_weapons"])
+                    except Exception:
+                        pass
+                    expected_w = max(prev_max_w, stock_w)
+                    weapons_missing = expected_w > total_w > 0
+                    severely_damaged = (hull_now is not None and hull_now <= 30.0) or bool(crit_lights)
+                    lightly_damaged = (hull_now is not None and hull_now < 95.0) or weapons_missing
+
                     preset_map = {
                         "all weapons": "全部武器",
                         "guns": "主炮组",
@@ -1310,15 +1500,33 @@ class FastAlerts:
                         "mining": "采矿组",
                         "salvage": "打捞组",
                     }
-                    preset_zh = preset_map.get(preset_raw.lower(), preset_raw) if preset_raw else "默认武器组"
-                    parts = [f"武器系统自检完成，当前武器组{preset_zh}"]
+                    preset_zh = preset_map.get(preset_raw.lower(), preset_raw) if preset_raw else ""
+                    parts = []
+                    if severely_damaged:
+                        parts.append("自检完成，警告，飞船发现严重损伤")
+                    elif lightly_damaged:
+                        parts.append("自检完成，注意，飞船发现机体损伤")
+                    else:
+                        parts.append(f"自检完成，当前武器组{preset_zh or '默认武器组'}")
+
+                    if hull_now is not None and hull_now < 95.0:
+                        parts.append(f"船体完整度仅剩{max(0, int(round(hull_now)))}%")
+                    if crit_lights:
+                        crit_names = [LIGHTS.get(c.removesuffix("_CRITICAL"), c) + "危急" for c in crit_lights[:3]]
+                        parts.append("、".join(crit_names))
+
                     if total_w > 0:
-                        if ready_w >= total_w:
+                        if weapons_missing:
+                            parts.append(f"原厂标配{expected_w}门武器当前仅存{total_w}门，{ready_w}门可用")
+                        elif severely_damaged or lightly_damaged:
+                            parts.append(f"当前检测到{total_w}门武器可用，请核对武器是否缺失")
+                        elif ready_w >= total_w:
                             parts.append(f"共{total_w}门武器全部就绪")
                         elif ready_w > 0:
                             parts.append(f"共{total_w}门武器，{ready_w}门就绪")
                         else:
                             parts.append(f"共{total_w}门武器，当前未就绪")
+
                     cm_now = snapshot.get("countermeasures") or {}
                     flares_n = cm_now.get("flares")
                     noise_n = cm_now.get("noise")
@@ -1328,6 +1536,11 @@ class FastAlerts:
                         parts.append(f"诱饵弹{int(flares_n)}发")
                     elif noise_n is not None:
                         parts.append(f"噪声干扰弹{int(noise_n)}发")
+
+                    if severely_damaged:
+                        parts.append("请立即检查飞船并返航维修")
+                    elif lightly_damaged:
+                        parts.append("建议检查飞船并及时维修")
                     emit("WEAPON_SELF_CHECK", "，".join(parts) + "。", indicator=False)
         return messages
 
@@ -1361,8 +1574,19 @@ _ROMAN_SUFFIX_RE = re.compile(
 )
 
 
+_CN_DIGIT_CHARS = "零一二三四五六七八九"
+# Multi-digit numbers attached to letters (player handles & ship models like XIAOHEI1202LINCON, M80, L-22, 600i)
+# excluding measurement units (m, km, s, g, hz, fps, kpa, ms, c)
+_MODEL_DIGITS_AFTER_LETTER = re.compile(r"(?<=[A-Za-z])(-?)(\d{2,})(?![0-9.])")
+_MODEL_DIGITS_BEFORE_LETTER = re.compile(r"(?<![0-9.])(\d{2,})(?=[A-Za-z](?!(?:m|km|s|g|hz|fps|kpa|ms|c)\b))", re.I)
+
+
+def _digits_to_spoken(digits: str) -> str:
+    return "".join(_CN_DIGIT_CHARS[int(c)] for c in digits if c.isdigit())
+
+
 def _normalize_tts_text(text: str) -> str:
-    """Convert trailing Roman numerals (e.g. Nyx I, Nyx II, Pyro IV, Mk II) so TTS speaks numbers naturally."""
+    """Convert trailing Roman numerals and read letter-bound ID/ship model digits digit-by-digit."""
     if not text:
         return text
     out = re.sub(
@@ -1371,6 +1595,9 @@ def _normalize_tts_text(text: str) -> str:
         text,
     )
     out = _ROMAN_SUFFIX_RE.sub(lambda m: f" {_ROMAN_MAP[m.group(1)]}", out)
+    # Read player IDs & ship model codes digit-by-digit (e.g. XIAOHEI1202LINCON -> 一二零二, M80 -> 八零, L-22 -> 二二)
+    out = _MODEL_DIGITS_AFTER_LETTER.sub(lambda m: (" " if m.group(1) else "") + _digits_to_spoken(m.group(2)), out)
+    out = _MODEL_DIGITS_BEFORE_LETTER.sub(lambda m: _digits_to_spoken(m.group(1)), out)
     return out
 
 
@@ -1592,26 +1819,41 @@ class SpeechQueue:
         self._cond = threading.Condition(self._lock)
         self._thread = None
         self._softvoice = None
+        self._beichen = None
         self._prewarm_thread = None
-        if self.engine == "soft_v2" and not self.muted:
-            from .softvoice import SoftVoiceWorker, prewarm_critical_phrases
-            self._softvoice = SoftVoiceWorker()
-            try:
-                self._softvoice.warmup(app_root)
-            except OSError:
-                pass  # Retry on demand through the normal SAPI fallback path.
-
+        if self.engine in ("soft_v2", "beichen_1978_v2") and not self.muted:
             def _is_speech_busy():
                 with self._lock:
                     return bool(self._items) or self._current_priority is not None
 
-            self._prewarm_thread = threading.Thread(
-                target=prewarm_critical_phrases,
-                args=(self._softvoice, self._cache_dir, self.rate, self._closed, _is_speech_busy),
-                daemon=True,
-                name="SoftVoicePrewarm",
-            )
-            self._prewarm_thread.start()
+            if self.engine == "soft_v2":
+                from .softvoice import SoftVoiceWorker, prewarm_critical_phrases
+                self._softvoice = SoftVoiceWorker()
+                try:
+                    self._softvoice.warmup(app_root)
+                except OSError:
+                    pass
+                self._prewarm_thread = threading.Thread(
+                    target=prewarm_critical_phrases,
+                    args=(self._softvoice, self._cache_dir, self.rate, self._closed, _is_speech_busy),
+                    daemon=True,
+                    name="SoftVoicePrewarm",
+                )
+                self._prewarm_thread.start()
+            else:
+                from .beichen import BeichenWorker, prewarm_critical_phrases as prewarm_beichen
+                self._beichen = BeichenWorker()
+                try:
+                    self._beichen.warmup(app_root)
+                except OSError:
+                    pass
+                self._prewarm_thread = threading.Thread(
+                    target=prewarm_beichen,
+                    args=(self._beichen, self._cache_dir, self.rate, self._closed, _is_speech_busy),
+                    daemon=True,
+                    name="BeichenPrewarm",
+                )
+                self._prewarm_thread.start()
 
     def say(
         self,
@@ -1718,6 +1960,17 @@ class SpeechQueue:
                 _prio, text = item
                 spoken = _normalize_tts_text(text)
                 self._interrupt.clear()
+                if self.engine == "beichen_1978_v2" and self._beichen is not None:
+                    try:
+                        # Beichen 1978 V2 already includes V2 de-oscillation; never apply secondary titan/radio/reverb FX.
+                        path = self._beichen.synthesize(
+                            self._cache_dir, spoken, self.rate, self._closed, self._interrupt)
+                        if path is not None and not self._interrupt.is_set() and not self._closed.is_set():
+                            _play_mp3_windows(path, self.volume, self._closed, self._interrupt)
+                        continue
+                    except Exception:
+                        if self._error:
+                            self._error("北辰 1978 V2 合成失败，已切换为系统语音。")
                 if self.engine == "soft_v2":
                     try:
                         path = self._softvoice.synthesize(
@@ -1754,5 +2007,7 @@ class SpeechQueue:
             thread = self._thread
         if self._softvoice is not None:
             self._softvoice.close()
+        if self._beichen is not None:
+            self._beichen.close()
         if thread and thread is not threading.current_thread():
             thread.join(timeout=.5)

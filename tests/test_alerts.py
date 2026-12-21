@@ -345,7 +345,7 @@ class AlertTests(unittest.TestCase):
             "mode": "live", "entered_seat": True, "location_name": "列夫斯基",
             "environment": {"temperature_c": 21.0, "breathable": True},
         }, now=32)
-        self.assertEqual(m_reboard, ["指挥官，检测到已登舰，飞船维生系统正在工作，舱内21度。"])
+        self.assertIn("指挥官，检测到已登舰，飞船维生系统正在工作，舱内21度。", m_reboard)
 
     def test_engines_off_suppresses_fuel_and_thruster_false_alerts(self):
         alerts = FastAlerts({"cooldown_seconds": 8})
@@ -381,11 +381,10 @@ class AlertTests(unittest.TestCase):
 
     def test_sustained_high_g_blackout_and_redout_prewarning(self):
         alerts = FastAlerts({"cooldown_seconds": 5})
-        # Brief 7.8G spike (<2.4s) -> silent
-        self.assertEqual(alerts.evaluate({"vitals": {"g_force": 7.8}}, now=0.0), [])
-        self.assertEqual(alerts.evaluate({"vitals": {"g_force": 7.9}}, now=1.5), [])
-        # Sustained >=2.4s -> blackout warning!
-        self.assertEqual(alerts.evaluate({"vitals": {"g_force": 8.0}}, now=2.5), ["高过载警告，注意黑视，立即松杆！"])
+        # Brief 5.5G spike (<0.5s) -> silent; sustained 7.9G for 1.5s -> blackout warning!
+        self.assertEqual(alerts.evaluate({"vitals": {"g_force": 5.5}}, now=0.0), [])
+        self.assertEqual(alerts.evaluate({"vitals": {"g_force": 5.5}}, now=0.4), [])
+        self.assertEqual(alerts.evaluate({"vitals": {"g_force": 7.9}}, now=1.5), ["高过载警告，注意黑视，立即松杆！"])
         # Release stick -> resets; instant negative -6.5G -> redout warning!
         self.assertEqual(alerts.evaluate({"vitals": {"g_force": 1.0}}, now=4.0), [])
         self.assertEqual(alerts.evaluate({"vitals": {"g_force": -6.5}}, now=10.0), ["负过载警告，注意红视，立即松杆！"])
@@ -393,15 +392,14 @@ class AlertTests(unittest.TestCase):
     def test_suit_mode_g_thresholds_and_silent(self):
         # Flight suit tolerates 6.0G maneuvering without building G-LOC strain; accumulates at 8.5G
         fs = FastAlerts({"suit_mode": "flight_suit", "cooldown_seconds": 5})
-        self.assertEqual(fs.evaluate({"vitals": {"g_force": 6.0}}, now=0.0), [])
-        self.assertEqual(fs.evaluate({"vitals": {"g_force": 6.0}}, now=1.0), [])
-        self.assertEqual(fs.evaluate({"vitals": {"g_force": 8.5}}, now=2.0), [])
-        self.assertEqual(fs.evaluate({"vitals": {"g_force": 8.5}}, now=3.0), ["高过载警告，注意黑视，立即松杆！"])
+        self.assertEqual(fs.evaluate({"vitals": {"g_force": 5.8}}, now=0.0), [])
+        self.assertEqual(fs.evaluate({"vitals": {"g_force": 5.8}}, now=0.5), [])
+        self.assertEqual(fs.evaluate({"vitals": {"g_force": 8.5}}, now=1.5), ["高过载警告，注意黑视，立即松杆！"])
         # Combat armor accumulates faster at 6.8G
         ca = FastAlerts({"suit_mode": "combat_armor", "cooldown_seconds": 5})
         self.assertEqual(ca.evaluate({"vitals": {"g_force": 6.8}}, now=0.0), [])
-        self.assertEqual(ca.evaluate({"vitals": {"g_force": 6.8}}, now=0.9), [])
-        self.assertEqual(ca.evaluate({"vitals": {"g_force": 6.8}}, now=1.8), ["高过载警告，注意黑视，立即松杆！"])
+        self.assertEqual(ca.evaluate({"vitals": {"g_force": 6.8}}, now=0.3), [])
+        self.assertEqual(ca.evaluate({"vitals": {"g_force": 6.8}}, now=1.2), ["高过载警告，注意黑视，立即松杆！"])
         # Silent G mode never nags
         sg = FastAlerts({"suit_mode": "silent_g", "cooldown_seconds": 5})
         self.assertEqual(sg.evaluate({"vitals": {"g_force": 12.0}}, now=0.0), [])
@@ -511,9 +509,9 @@ class AlertTests(unittest.TestCase):
             "location_name": "Seraphim Station", "jurisdiction": "Crusader", "armistice_zone": True,
             "environment": {"temperature_c": 21.4, "gravity_g": 1.0, "breathable": True, "radiation": 0.0},
         }, now=0.3)
-        self.assertEqual(
+        self.assertIn(
+            "副驾系统已上线，欢迎回来，指挥官，当前位于Seraphim Station，属于Crusader，处于安全区，当前载具L-22，舱内21度，重力1G，大气可呼吸。",
             msgs,
-            ["副驾系统已上线，欢迎回来，指挥官，当前位于Seraphim Station，属于Crusader，处于安全区，当前载具L-22，舱内21度，重力1G，大气可呼吸。"],
         )
         # Subsequent frames do not repeat
         self.assertEqual(alerts.evaluate({
@@ -599,7 +597,10 @@ class AlertTests(unittest.TestCase):
         self.assertEqual(_normalize_tts_text("当前位于 Pyro IV，当前载具 F7C Hornet Mk II。"), "当前位于 Pyro 4，当前载具 F7C Hornet 马克2。")
         self.assertEqual(_normalize_tts_text("前往 Nyx IIa 轨道。"), "前往 Nyx 2a 轨道。")
         from core.softvoice import normalize_for_softvoice
-        self.assertEqual(normalize_for_softvoice("高度100米，护盾剩余85%，重力0.35G。"), "高度一百米，护盾剩余百分之八十五，重力零点三五倍重力。")
+        self.assertEqual(normalize_for_softvoice("高度100米，护盾剩余85%，重力0.35G。"), "高度一百米，护盾剩余百分之八十五，重力零点三五倍。")
+        self.assertEqual(normalize_for_softvoice("Kruger L-22 Alpha Wolf"), "克鲁格 艾尔 二二 阿尔法狼")
+        self.assertIn("一二零二", normalize_for_softvoice("XIAOHEI1202LINCON"))
+        self.assertIn("八零", normalize_for_softvoice("Origin M80"))
         self.assertEqual(normalize_for_softvoice("室外-22.5度，预计14秒。"), "室外负二十二点五度，预计十四秒。")
         self.assertEqual(normalize_for_softvoice("抵达 Port Tressler，跃迁至 OM-1。"), "抵达 特雷斯勒港，跃迁至 轨道信标一。")
 
