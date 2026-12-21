@@ -12,7 +12,7 @@ VerseCopilot 读取游戏遥测，播报进近高度、刹停距离、航程和�
 
 ### 第一次使用
 
-1. 下载 [Windows x64 ZIP](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64.zip)，完整解压到可写目录，运行 `VerseCopilot.exe`。升级前退出旧版并备份设置。
+1. [精简版 · 116 MiB](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64.zip) 使用在线语音或系统回退。 [完整版 Full · 480 MiB](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64-Full.zip) 另含北辰 1978 V2 和低电音 V2 两套离线语音引擎。选择一个版本，完整解压到可写目录，运行 `VerseCopilot.exe`。升级前退出旧版并备份设置。语音识别模型和第三方安装包另行下载。
 2. 选择「启动模拟（Mock）」预览仪表和播报。在 **07 语言与模型** 中选择中文或英文，按需下载语音识别模型。
 3. 在游戏 Settings → Comms 开启 Telemetry。将遥测口令粘贴到舰桥总览，点击「连接实盘（Live）」。默认端口为 `2942`。
 4. 默认按住 `V` 说话，松开后识别。可在 **04 控船与按键** 设置唤醒词或关闭语音输入。
@@ -32,7 +32,7 @@ VerseCopilot 读取游戏遥测，播报进近高度、刹停距离、航程和�
 
 ### 音色与隐私
 
-- 基础播报无需 API Key。在线语音合成和可选 AI 对话会向服务商发送相关文本。离线音色与识别模型需另行获取。
+- 基础播报无需 API Key。在线语音合成和可选 AI 对话会向服务商发送相关文本。Full 已包含两套离线音色，识别模型按需下载。
 - 部分指令会模拟按键，请先核对游戏键位。不要分享口令、密钥或使用过的配置文件。
 - 本工具为非官方、非商业社区开源项目，与 Cloud Imperium Games 无隶属关系。不提供自动开火或自动投放反制弹药。
 
@@ -48,7 +48,7 @@ VerseCopilot reads game telemetry and announces approach altitude, braking dista
 
 ### Quick start
 
-1. Download the [Windows x64 ZIP](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64.zip), extract it to a writable folder and run `VerseCopilot.exe`. Close the previous version and back up your settings before upgrading.
+1. [Lite · 116 MiB](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64.zip) uses online speech or the system fallback. [Full · 480 MiB](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64-Full.zip) also includes two offline Mandarin voices, Beichen 1978 V2 and Low Electro V2. Choose one archive, extract it to a writable folder and run `VerseCopilot.exe`. Close the previous version and back up your settings before upgrading. Speech recognition models and third-party installers are separate.
 2. Choose **Mock** to preview the instruments and callouts. Open **07 语言与模型** to switch to English and download a recognition model if needed.
 3. In Star Citizen, enable Telemetry under Settings → Comms. Paste the telemetry passphrase into the dashboard and select **Live**. The default game telemetry port is `2942`.
 4. Hold `V` to speak and release it to submit. In **04 · Ship controls**, you can set a wake word or turn off voice input.
@@ -68,7 +68,7 @@ Say **“Auto Land”** to let the assist try to deploy the gear and shut down e
 
 ### Voices and privacy
 
-- Basic callouts require no API key. Online speech and optional AI chat send relevant text to their providers. Download offline voices and recognition models separately.
+- Basic callouts require no API key. Online speech and optional AI chat send relevant text to their providers. Full includes two offline voices. Download recognition models as needed.
 - Some commands simulate keystrokes. Check your key bindings first. Keep credentials and personal configuration files private.
 - This free, open-source community project is unofficial, non-commercial and independent of Cloud Imperium Games. It does not automate firing or countermeasure deployment.
 

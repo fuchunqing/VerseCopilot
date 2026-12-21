@@ -1,12 +1,12 @@
 # VerseCopilot v0.2.1
 
-[简体中文](#中文) · [English](#english) · [Windows x64 ZIP](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64.zip)
+[简体中文](#中文) · [English](#english) · [Windows x64 · Lite](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64.zip)
 
 ## 中文
 
 **辅助降落、双语界面与星盒桥接更新**
 
-下载 `VerseCopilot-v0.2.1-win64.zip`，完整解压到可写目录，运行 `VerseCopilot.exe`。升级前退出旧版，备份设置。本次只提供一个 Windows x64 公开包，离线音色、识别模型和第三方安装包需单独获取。
+[精简版 · 116 MiB](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64.zip) 使用在线语音或系统回退。 [完整版 Full · 480 MiB](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64-Full.zip) 另含北辰 1978 V2 和低电音 V2 两套离线语音引擎。选择一个版本，完整解压到可写目录，运行 `VerseCopilot.exe`。升级前退出旧版并备份设置。语音识别模型和第三方安装包另行下载。
 
 ### 06 辅助功能
 
@@ -43,7 +43,7 @@
 
 **Landing assist, a bilingual interface and StarBox bridge updates**
 
-Download `VerseCopilot-v0.2.1-win64.zip`, extract the entire archive to a writable folder and run `VerseCopilot.exe`. Close the previous version and back up your settings before upgrading. This release has one Windows x64 package. Offline voices, recognition models and third-party installers are available separately.
+[Lite · 116 MiB](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64.zip) uses online speech or the system fallback. [Full · 480 MiB](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64-Full.zip) also includes two offline Mandarin voices, Beichen 1978 V2 and Low Electro V2. Choose one archive, extract it to a writable folder and run `VerseCopilot.exe`. Close the previous version and back up your settings before upgrading. Speech recognition models and third-party installers are separate.
 
 ### 06 · Flight assistance
 
