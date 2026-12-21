@@ -20,7 +20,7 @@ import wave
 from .softvoice import CRITICAL_PHRASES, normalize_for_softvoice
 
 DEFAULT_RATE = 185.0
-EXTERNAL_HANDOFF_EXE = Path(r"D:\youxi\Beichen-1978-V2\Beichen\Beichen.exe")
+EXTERNAL_HANDOFF_EXE = Path(r"Beichen\Beichen.exe")
 
 
 def _split_for_clarity(text: str, max_len: int = 24) -> list[str]:

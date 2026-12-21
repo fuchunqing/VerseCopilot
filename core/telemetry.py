@@ -474,7 +474,13 @@ class TelemetryClient:
                             self._sim = None
                         self._live = controller
                         self._last = time.monotonic()
-                        self._publish(state, controller)
+                        # The original protobuf is valid for this callback only. Keep
+                        # it out of UI snapshots, AI prompts and persistent logs.
+                        self.starbox_frame = frame
+                        try:
+                            self._publish(state, controller)
+                        finally:
+                            self.starbox_frame = None
                     delay = 1.0
             except grpc.RpcError as exc:
                 if exc.code() in (grpc.StatusCode.UNAUTHENTICATED, grpc.StatusCode.PERMISSION_DENIED):

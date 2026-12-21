@@ -24,7 +24,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.2.1"
 APP_TITLE = "VerseCopilot // mobiGlas AI 副驾"
 
 
@@ -65,6 +65,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "voice_volume": 0.9,
         "sfx_enabled": True,
         "sfx_volume": 0.7,
+        "rwr_sfx_pack": "modern_digital",
         "offline_engine": "sapi5",
         "mute": False,
     },
@@ -81,6 +82,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "slow_refresh_ms": 1500,
         "urgent_health_interrupt": True,
         "suit_mode": "flight_suit",
+        "rwr_style": "sc_copilot",
         "enable_landing_callouts": True,
         "enable_braking_alerts": True,
         "enable_shield_alerts": True,
@@ -102,10 +104,19 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "enabled": True,
         "port": 8787,
     },
+    "auto_landing": {
+        "enabled": True,
+        "gear_deploy_alt_m": 80,
+        "auto_engine_off": True,
+    },
     "controls": {
         "ptt_enabled": True,
+        "wake_mode": "ptt",
+        "wake_words": "北辰, 副驾, 领航员, Jarvis",
         "ptt_hotkey": "V",
         "autoland_hotkey": "N",
+        "ui_language": "zh",
+        "recognition_language": "zh",
         "whisper_model": "base",
         "mic_device": None,
         "power_pips_hotkeys": {
@@ -399,6 +410,12 @@ class VerseCopilotAPI:
             return MockBridgeFallback(config_path=self.config_path), "ui_mock_fallback"
 
     def get_meta(self) -> dict[str, Any]:
+        custom_voices = []
+        try:
+            from core.custom_voices import list_custom_voices
+            custom_voices = list_custom_voices(self.root)
+        except Exception:
+            custom_voices = []
         return {
             "version": APP_VERSION,
             "backend_source": self.backend_source,
@@ -411,9 +428,53 @@ class VerseCopilotAPI:
             "beichen_1978_v2": (
                 (self.root / "Beichen" / "Beichen.exe").is_file()
                 or (self.root / "personal" / "Beichen" / "Beichen.exe").is_file()
-                or Path(r"D:\youxi\Beichen-1978-V2\Beichen\Beichen.exe").is_file()
+                or Path(r"Beichen\Beichen.exe").is_file()
             ),
+            "custom_voices": custom_voices,
         }
+
+    def list_custom_voices(self) -> list[dict[str, Any]]:
+        try:
+            from core.custom_voices import list_custom_voices
+            return list_custom_voices(self.root)
+        except Exception:
+            return []
+
+    def import_custom_voice(self) -> dict[str, Any]:
+        """Open file picker for compliant .vcvoice.zip / .zip / .exe voice packs and install to voices/."""
+        selected = ""
+        try:
+            import webview  # type: ignore
+            if webview.windows:
+                files = webview.windows[0].create_file_dialog(
+                    webview.OPEN_DIALOG,
+                    allow_multiple=False,
+                    file_types=("VerseCopilot Voice Pack (*.vcvoice.zip;*.zip;*.exe)", "All files (*.*)"),
+                )
+                if files:
+                    selected = str(files[0])
+        except Exception:
+            selected = ""
+        if not selected:
+            try:
+                import tkinter as tk
+                from tkinter import filedialog
+                root_tk = tk.Tk()
+                root_tk.withdraw()
+                selected = filedialog.askopenfilename(
+                    title="选择自定义音色包 (.vcvoice.zip / .zip / .exe)",
+                    filetypes=[("VerseCopilot Voice Pack", "*.vcvoice.zip *.zip *.exe")],
+                ) or ""
+                root_tk.destroy()
+            except Exception:
+                selected = ""
+        if not selected:
+            return {"ok": False, "cancelled": True, "error": "已取消选择。"}
+        try:
+            from core.custom_voices import import_custom_voice_package
+            return import_custom_voice_package(self.root, selected)
+        except Exception as exc:
+            return {"ok": False, "error": f"导入异常：{exc}"}
 
     def get_config(self) -> dict[str, Any]:
         return self.config_store.load()
@@ -437,6 +498,10 @@ class VerseCopilotAPI:
 
     def stop_telemetry(self) -> dict[str, Any]:
         return self.bridge.stop()
+
+    def clear_speech(self) -> dict[str, Any]:
+        fn = getattr(self.bridge, "clear_speech", None)
+        return fn() if callable(fn) else {"ok": True, "message": "已清空待播队列。"}
 
     def test_tts(self, text: str = "VerseCopilot 语音副驾系统自检正常。") -> dict[str, Any]:
         return self.bridge.test_tts(text=text)
@@ -479,6 +544,30 @@ class VerseCopilotAPI:
         fn = getattr(self.bridge, "apply_toggle", None)
         return fn(key, value) if callable(fn) else {"ok": False}
 
+    def start_auto_landing(self) -> dict[str, Any]:
+        fn = getattr(self.bridge, "start_auto_landing", None)
+        if callable(fn):
+            res = fn()
+            if res.get("ok") and res.get("message") and hasattr(self.bridge, "_speech"):
+                try:
+                    self.bridge._speech.say(res["message"], ttl=30, priority=1)
+                except Exception:
+                    pass
+            return res
+        return {"ok": False, "message": "当前模拟模式不支持辅助降落程序。"}
+
+    def cancel_auto_landing(self) -> dict[str, Any]:
+        fn = getattr(self.bridge, "cancel_auto_landing", None)
+        if callable(fn):
+            res = fn()
+            if res.get("ok") and res.get("message") and hasattr(self.bridge, "_speech"):
+                try:
+                    self.bridge._speech.say(res["message"], ttl=20, priority=1)
+                except Exception:
+                    pass
+            return res
+        return {"ok": False, "message": "当前模拟模式不支持辅助降落程序。"}
+
     def get_starbox_plugin_status(self) -> dict[str, Any]:
         try:
             from core.mobile_bridge import get_starbox_plugin_status
@@ -500,6 +589,13 @@ class VerseCopilotAPI:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
+    def stage_starbox_desktop(self):
+        from core.integrations.starbox.desktop import stage
+        try:
+            return stage(self.root)
+        except Exception as exc:
+            return {"ok": False, "error": type(exc).__name__}
+
     def launch_original_starbox(self) -> dict[str, Any]:
         """Release built-in port 8787 and optionally launch user's local original StarBox bridge if installed."""
         import subprocess
@@ -510,8 +606,8 @@ class VerseCopilotAPI:
         candidates = (
             self.root / "plugins" / "StarBox" / "②-一键启动桥接-双击运行.bat",
             self.root / "plugins" / "StarBox" / "core" / "start-mfd.bat",
-            Path(r"D:\youxi\xingjigongminchajian\StarBox\②-一键启动桥接-双击运行.bat"),
-            Path(r"D:\youxi\xingjigongminchajian\StarBox\core\start-mfd.bat"),
+            Path(r"plugins\StarBox\②-一键启动桥接-双击运行.bat"),
+            Path(r"plugins\StarBox\core\start-mfd.bat"),
         )
         for bat in candidates:
             if bat.is_file():
@@ -525,6 +621,75 @@ class VerseCopilotAPI:
             "launched": False,
             "message": "已切换为原版星盒模式并释放 8787 端口，现在可直接运行你自己的原版星盒桥接脚本。",
         }
+
+    def get_asr_models_status(self) -> dict[str, Any]:
+        """Inspect locally downloaded open-source Faster-Whisper ASR models in models/."""
+        models_dir = self.root / "models"
+        catalog = {
+            "base": {
+                "repo": "Systran/faster-whisper",
+                "hf_dir": "models--Systran--faster-whisper-base",
+                "label": "中文 / 多语基础模型 (base)",
+                "size_hint": "~145 MB",
+            },
+            "tiny.en": {
+                "repo": "Systran/faster-whisper",
+                "hf_dir": "models--Systran--faster-whisper-tiny.en",
+                "label": "English 超轻量极速模型 (tiny.en)",
+                "size_hint": "~75 MB",
+            },
+            "base.en": {
+                "repo": "Systran/faster-whisper",
+                "hf_dir": "models--Systran--faster-whisper-base.en",
+                "label": "English 均衡推荐模型 (base.en)",
+                "size_hint": "~145 MB",
+            },
+            "small.en": {
+                "repo": "Systran/faster-whisper",
+                "hf_dir": "models--Systran--faster-whisper-small.en",
+                "label": "English 高精度口音模型 (small.en)",
+                "size_hint": "~480 MB",
+            },
+        }
+        out: dict[str, Any] = {}
+        for key, meta in catalog.items():
+            direct_dir = models_dir / key
+            hf_dir = models_dir / meta["hf_dir"]
+            installed = False
+            size_mb = 0.0
+            for cand in (direct_dir, hf_dir):
+                if cand.is_dir():
+                    bins = list(cand.rglob("model.bin"))
+                    if bins:
+                        installed = True
+                        total = sum(p.stat().st_size for p in cand.rglob("*") if p.is_file())
+                        size_mb = round(total / (1024 * 1024), 1)
+                        break
+            out[key] = {
+                "installed": installed,
+                "size_mb": size_mb,
+                "size_hint": meta["size_hint"],
+                "repo": meta["repo"],
+                "label": meta["label"],
+            }
+        return {"ok": True, "models_dir": str(models_dir), "models": out}
+
+    def download_asr_model(self, model_name: str = "base.en") -> dict[str, Any]:
+        """On-demand download open-source Faster-Whisper model into local models/ directory."""
+        name = str(model_name or "").strip()
+        if name not in ("base", "base.en", "tiny", "tiny.en", "small", "small.en"):
+            return {"ok": False, "error": f"不支持的模型名称：{name}"}
+        models_dir = self.root / "models"
+        models_dir.mkdir(parents=True, exist_ok=True)
+        target_dir = models_dir / name
+        try:
+            from faster_whisper import download_model  # type: ignore
+            download_model(name, output_dir=str(target_dir))
+            total = sum(p.stat().st_size for p in target_dir.rglob("*") if p.is_file())
+            size_mb = round(total / (1024 * 1024), 1)
+            return {"ok": True, "model": name, "size_mb": size_mb, "path": str(target_dir)}
+        except Exception as exc:
+            return {"ok": False, "model": name, "error": f"下载失败：{exc}"}
 
     def try_rebind_backend(self) -> dict[str, Any]:
         """Attempt to bind to real core.bridge.VerseBridge without restarting UI."""

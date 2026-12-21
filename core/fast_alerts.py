@@ -338,10 +338,16 @@ class FastAlerts:
                 if sustained_dive:
                     if is_pull_cond:
                         self._last["PULL_UP"] = min(self._last.get("PULL_UP", -math.inf), now - max(0, self.cooldown - 2.5))
-                        tti_txt = f"预计{max(1, int(round(tti)))}秒撞地！" if tti is not None else ""
-                        emit("PULL_UP", f"警告，下降过快，立即拉起！{tti_txt}")
+                        if str(cfg.get("rwr_style") or "sc_copilot").strip().lower() == "fighter_vws":
+                            emit("PULL_UP", "拉起！拉起！")
+                        else:
+                            tti_txt = f"预计{max(1, int(round(tti)))}秒撞地！" if tti is not None else ""
+                            emit("PULL_UP", f"警告，下降过快，立即拉起！{tti_txt}")
                     elif is_caution_cond:
-                        emit("SINK_RATE", "下降速率偏高，注意减速拉平。")
+                        if str(cfg.get("rwr_style") or "sc_copilot").strip().lower() == "fighter_vws":
+                            emit("SINK_RATE", "下沉率过大！")
+                        else:
+                            emit("SINK_RATE", "下降速率偏高，注意减速拉平。")
             else:
                 self._sink_since = None
 
@@ -520,7 +526,8 @@ class FastAlerts:
 
         engines_off = snapshot.get("engines_powered") is False or snapshot.get("powerplants_on") is False
         manual_power_off = engines_off and not in_combat_damage
-        if cfg.get("enable_fuel_alerts", True) and not engines_off:
+        is_landed_now = snapshot.get("is_landed") is True
+        if cfg.get("enable_fuel_alerts", True) and not engines_off and not is_landed_now:
             fuel = snapshot.get("fuel", {})
             h2 = fuel.get("hydrogen_pct")
             qt_f = fuel.get("quantum_pct")
@@ -529,12 +536,16 @@ class FastAlerts:
                     emit("SERVICE_H2", "氢燃料已加满。", indicator=False)
                 if qt_f is not None and self._prev_qt_fuel is not None and 1.0 < self._prev_qt_fuel < 92.0 and qt_f >= 99.0:
                     emit("SERVICE_QT", "量子燃料已加满。", indicator=False)
+            # Detect sudden 0% fuel valve cutoff right as engines shut down (avoid false low-fuel alarm)
+            h2_valve_cut = h2 is not None and h2 <= 0.1 and self._prev_h2 is not None and self._prev_h2 > 3.0
+            qt_valve_cut = qt_f is not None and qt_f <= 0.1 and self._prev_qt_fuel is not None and self._prev_qt_fuel > 3.0
             if h2 is not None and h2 > 1.0:
                 self._prev_h2 = h2
             if qt_f is not None and qt_f > 1.0:
                 self._prev_qt_fuel = qt_f
-            if low(h2, "hydrogen_fuel_low_pct", 25):
-                emit("HYDROGEN_LOW", "氢燃料不足。")
+            if not h2_valve_cut and low(h2, "hydrogen_fuel_low_pct", 25):
+                is_vws = str(cfg.get("rwr_style") or "sc_copilot").strip().lower() == "fighter_vws"
+                emit("HYDROGEN_LOW", "油量低！" if is_vws else "氢燃料不足。")
             # Real-time hydrogen endurance prediction (dFuel/dt over a sliding 5-12s window)
             if h2 is not None and snapshot.get("engines_powered") is True and snapshot.get("is_landed") is not True:
                 self._h2_window.append((now, h2))
@@ -552,7 +563,7 @@ class FastAlerts:
                             emit("HYDROGEN_ETA_LOW", f"按当前耗油速率，氢燃料预计还能飞行{t_str}。", indicator=False)
             else:
                 self._h2_window.clear()
-            if low(qt_f, "quantum_fuel_low_pct", 20):
+            if not qt_valve_cut and low(qt_f, "quantum_fuel_low_pct", 20):
                 emit("QUANTUM_LOW", "量子燃料不足。")
 
         if cfg.get("enable_vitals_alerts", True):
@@ -598,10 +609,11 @@ class FastAlerts:
                     delta = excess * g_rate * dt_g
                     self._gloc_strain = max(-1.2, min(1.2, self._gloc_strain + (-delta if is_neg else delta)))
                     if abs(force) >= g_instant or abs(self._gloc_strain) >= 0.62:
+                        is_vws = str(cfg.get("rwr_style") or "sc_copilot").strip().lower() == "fighter_vws"
                         if is_neg:
-                            emit("G_FORCE_HIGH", "负过载警告，注意红视，立即松杆！")
+                            emit("G_FORCE_HIGH", "负过载！" if is_vws else "负过载警告，注意红视，立即松杆！")
                         else:
-                            emit("G_FORCE_HIGH", "高过载警告，注意黑视，立即松杆！")
+                            emit("G_FORCE_HIGH", "过载！" if is_vws else "高过载警告，注意黑视，立即松杆！")
                 else:
                     rec = 0.38 * dt_g
                     if self._gloc_strain > 0:
@@ -675,23 +687,26 @@ class FastAlerts:
             gear_down = snapshot.get("landing_gear_down") is True
             prox_spd_th = _float(cfg.get("landing_prox_speed_mps"), 25.0)
             prox_vsi_th = _float(cfg.get("landing_prox_vsi_mps"), 10.0)
-            safe_landing_approach = (
-                gear_down
-                and (spd is None or spd < prox_spd_th)
-                and (vsi is None or vsi > -prox_vsi_th)
+            # SC exposes motion, not attitude. Only deduplicate ordinary PROX
+            # speech during a measured descent. Never hide the alert indicator.
+            measured = all(type(v) in (float, int) and math.isfinite(v) for v in (alt, spd, vsi))
+            gentle_final = (
+                gear_down and snapshot.get("is_landed") is False
+                and measured and 0 < alt <= 20.0
+                and 0 < spd < min(25.0, prox_spd_th)
+                and -min(10.0, prox_vsi_th) < vsi < 0
+                and snapshot.get("impact_risk", "safe") == "safe"
             )
-            is_climbing = (
-                (vsi > 0.5) if vsi is not None
-                else (alt is not None and previous is not None and alt > previous + 0.3)
-            )
+            # Keep takeoff suppression separate. An altitude jump alone can
+            # also be a terrain change, so require a measured climb.
+            is_climbing = type(vsi) in (float, int) and math.isfinite(vsi) and vsi > 0.5
             raw_lights = set(snapshot.get("warnings", []))
             if is_landed:
                 self.warnings = [
                     w for w in self.warnings
                     if w not in ("WPN", "PROX", "PROX_CRITICAL")
                 ]
-            elif is_climbing or safe_landing_approach:
-                # Climbing out of hangar OR slow controlled landing with gear down: suppress proximity false alarms.
+            elif is_climbing:
                 self.warnings = [
                     w for w in self.warnings
                     if w not in ("PROX", "PROX_CRITICAL")
@@ -718,14 +733,44 @@ class FastAlerts:
             for code in list(self.warnings):
                 if code not in raw_lights:
                     continue
+                if code == "PROX":
+                    if "PROX_CRITICAL" in raw_lights:
+                        continue  # one message at the higher severity
+                    if gentle_final and code in self._prev_lights:
+                        continue
                 base = code.removesuffix("_CRITICAL")
                 is_urgent_repeat = base in ("HIT", "MISL") or (base == "PROX" and not is_landed)
                 # Steady non-urgent annunciators announce once on appearance instead of looping every cooldown.
                 if not is_urgent_repeat and code in self._prev_lights:
                     continue
                 name = LIGHTS.get(base, "仪表")
-                severity = "严重" if code.endswith("_CRITICAL") else ""
-                msg = f"{severity}碰撞预警，注意规避！" if base == "PROX" else f"{name}{severity}告警。"
+                is_crit = code.endswith("_CRITICAL")
+                severity = "严重" if is_crit else ""
+                rwr_style = str(cfg.get("rwr_style") or "sc_copilot").strip().lower()
+                if base == "PROX":
+                    msg = "障碍物！拉起！" if rwr_style == "fighter_vws" else f"{severity}碰撞预警，注意规避！"
+                elif base == "HIT":
+                    if rwr_style == "fighter_vws":
+                        msg = "机体严重受损！" if is_crit else "机体中弹！"
+                    else:
+                        msg = f"{name}{severity}告警。"
+                elif base == "MISL":
+                    if is_crit:
+                        cm_now = snapshot.get("countermeasures") or {}
+                        no_cm = cm_now.get("flares") == 0 and cm_now.get("noise") == 0
+                        if rwr_style == "sc_copilot":
+                            msg = "警报，敌方导弹来袭，干扰弹已耗尽，请立即机动规避！" if no_cm else "警报，敌方导弹来袭，请立即规避！"
+                        else:
+                            msg = "敌方导弹！干扰弹耗尽，注意机动规避！" if no_cm else "敌方导弹！注意规避！"
+                    else:
+                        msg = "警告，已被敌方导弹锁定！" if rwr_style == "sc_copilot" else "导弹锁定！"
+                elif base == "RADR":
+                    if rwr_style == "sc_copilot":
+                        msg = "警报，雷达严重受扰或被敌方锁定！" if is_crit else "警告，雷达被锁定或受干扰！"
+                    else:
+                        msg = "遭火控雷达照射！" if is_crit else "雷达锁定！"
+                else:
+                    msg = f"{name}{severity}告警。"
                 emit(code, msg)
             self._prev_lights = active_lights
         else:
@@ -766,7 +811,8 @@ class FastAlerts:
             if not in_qt_eng_pause:
                 if ship_broken:
                     if cur_eng is False and self._prev_engines is True:
-                        emit("ENG_DAMAGED", "引擎受损失效！")
+                        is_vws = str(cfg.get("rwr_style") or "sc_copilot").strip().lower() == "fighter_vws"
+                        emit("ENG_DAMAGED", "引擎故障！" if is_vws else "引擎受损失效！")
                 else:
                     _announce_toggle("engines", cur_eng, self._prev_engines, "引擎已上线，推力系统待命。", "引擎已关闭。")
             if cur_eng is not None:
@@ -775,7 +821,8 @@ class FastAlerts:
             cur_pwr = snapshot.get("powerplants_on")
             if ship_broken:
                 if cur_pwr is False and self._prev_powerplants is True:
-                    emit("PWR_DAMAGED", "主电源受损失效！")
+                    is_vws = str(cfg.get("rwr_style") or "sc_copilot").strip().lower() == "fighter_vws"
+                    emit("PWR_DAMAGED", "电源故障！" if is_vws else "主电源受损失效！")
             else:
                 _announce_toggle("power", cur_pwr, self._prev_powerplants, "主电源已上线。", "主电源已关闭。")
             if cur_pwr is not None:
@@ -815,28 +862,49 @@ class FastAlerts:
             if cur_landed is not None:
                 self._prev_landed = cur_landed
 
-            # Atmospheric entry / exit & climb-out soon-to-escape immersion callout
-            atmo = (snapshot.get("environment") or {}).get("atmo_density")
+            # Atmospheric entry / exit vs Space-Station Hangar artificial atmosphere airshield crossing
+            env_now = snapshot.get("environment") or {}
+            atmo = env_now.get("atmo_density")
             vsi_now = snapshot.get("vertical_speed_mps")
+            prev_atmo = getattr(self, "_prev_atmo_val", None)
+            loc_str = f"{snapshot.get('location_path') or ''} {snapshot.get('location_name') or ''}".lower()
+            is_station_loc = bool(re.search(
+                r"station|harbor|port\b|tressler|everus|baijini|seraphim|grim\s*hex|ruin|checkmate|orbituary|"
+                r"hangar|lagrange|\bl[1-5]\b|空间站|港口|机库|拉格朗日",
+                loc_str,
+            ))
+            # Crossing a hangar airshield causes an abrupt pressure/density jump (delta >= 0.45 in one step),
+            # whereas real planetary atmosphere transitions smoothly.
+            abrupt_airshield = prev_atmo is not None and atmo is not None and abs(atmo - prev_atmo) >= 0.45
+            is_artificial_atmo = is_station_loc or abrupt_airshield
             if atmo is not None and cur_landed is not True:
                 if self._in_atmosphere is None:
                     self._in_atmosphere = atmo >= 0.04
                 elif not self._in_atmosphere and atmo >= 0.04:
                     self._in_atmosphere = True
                     self._atmo_exit_soon_announced = False
-                    emit("ATMO_ENTER", "正在进入星球大气层，空速正在下降。", indicator=False)
+                    if is_artificial_atmo:
+                        emit("ATMO_ENTER", "已进入人工加压环境，注意减速进库。", indicator=False)
+                    else:
+                        emit("ATMO_ENTER", "正在进入星球大气层，空速正在下降。", indicator=False)
                 elif self._in_atmosphere and atmo <= 0.005:
                     self._in_atmosphere = False
                     self._atmo_exit_soon_announced = False
-                    emit("ATMO_EXIT", "已脱离大气层，进入太空环境。", indicator=False)
+                    if is_artificial_atmo:
+                        emit("ATMO_EXIT", "已脱离机库人工大气，进入真空太空。", indicator=False)
+                    else:
+                        emit("ATMO_EXIT", "已脱离大气层，进入太空环境。", indicator=False)
                 elif (
                     self._in_atmosphere
+                    and not is_artificial_atmo
                     and not self._atmo_exit_soon_announced
                     and 0.005 < atmo <= 0.08
                     and vsi_now is not None and vsi_now >= 8.0
                 ):
                     self._atmo_exit_soon_announced = True
                     emit("ATMO_EXIT_SOON", "大气密度持续下降，即将脱离大气层，可准备切换导航模式校准跃迁。", indicator=False)
+            if atmo is not None:
+                self._prev_atmo_val = atmo
 
             # Doors, locks, transformation, boost critical, life support & gravity gen, flight settings
             doors = snapshot.get("doors") or {}
@@ -1008,7 +1076,8 @@ class FastAlerts:
                 t_cab = (snapshot.get("environment") or {}).get("temperature_c")
                 if t_cab is not None:
                     if t_cab >= 45.0:
-                        emit("CABIN_FIRE", f"警告，舱内温度异常升高至{int(round(t_cab))}度，疑似起火，请立即检查！")
+                        is_vws = str(cfg.get("rwr_style") or "sc_copilot").strip().lower() == "fighter_vws"
+                        emit("CABIN_FIRE", "座舱起火！" if is_vws else f"警告，舱内温度异常升高至{int(round(t_cab))}度，疑似起火，请立即检查！")
                     elif t_cab <= -10.0 and snapshot.get("life_support_on") is not True:
                         emit("CABIN_COLD", f"注意，舱内温度骤降至零下{abs(int(round(t_cab)))}度，维生环境异常。")
 
@@ -1806,6 +1875,7 @@ class SpeechQueue:
             if getattr(sys, "frozen", False)
             else Path(__file__).resolve().parent.parent
         )
+        self._app_root = app_root
         self._cache_dir = app_root / "tts_cache"
         self._error = on_error
         self._maxsize = 12
@@ -1866,10 +1936,12 @@ class SpeechQueue:
         drop_keywords=None,
         interrupt_if_matching=None,
         interrupt_current=False,
+        interrupt_lower_only=False,
     ):
         with self._lock:
             if self.muted or self._closed.is_set() or not text:
                 return False
+            clean_text = str(text)[:300]
             if not self._thread:
                 self._thread = threading.Thread(target=self._worker, daemon=True, name="VerseTTS")
                 self._thread.start()
@@ -1889,15 +1961,21 @@ class SpeechQueue:
                     changed = True
                 if changed:
                     heapq.heapify(self._items)
+            # Avoid queuing identical duplicate urgent alerts back-to-back
+            if priority == 0 and any(item[3] == clean_text and item[2] >= now for item in self._items):
+                return True
             # Prune any expired items before checking capacity
             if len(self._items) >= self._maxsize:
                 self._items = [item for item in self._items if item[2] >= now]
                 heapq.heapify(self._items)
             if len(self._items) >= self._maxsize and priority > 0:
                 return False
-            should_interrupt = (
-                interrupt_current and (self._current_priority is None or self._current_priority >= priority)
-            ) or (
+            can_cut = (
+                (self._current_priority is not None and self._current_priority > priority)
+                if interrupt_lower_only
+                else (self._current_priority is None or self._current_priority >= priority)
+            )
+            should_interrupt = (interrupt_current and can_cut) or (
                 bool(interrupt_if_matching)
                 and self._current_priority is not None
                 and self._current_priority >= priority
@@ -1906,7 +1984,7 @@ class SpeechQueue:
             if should_interrupt:
                 self._interrupt.set()
             self._seq += 1
-            heapq.heappush(self._items, (int(priority), self._seq, now + max(0.1, float(ttl)), str(text)[:300]))
+            heapq.heappush(self._items, (int(priority), self._seq, now + max(0.1, float(ttl)), clean_text))
             self._cond.notify()
             return True
 
@@ -1960,6 +2038,18 @@ class SpeechQueue:
                 _prio, text = item
                 spoken = _normalize_tts_text(text)
                 self._interrupt.clear()
+                if self.engine == "custom_voice":
+                    try:
+                        from .custom_voices import synthesize_custom_voice
+                        path = synthesize_custom_voice(
+                            self._app_root, self.voice_name, self._cache_dir, spoken, int(self.rate),
+                        )
+                        if path is not None and not self._interrupt.is_set() and not self._closed.is_set():
+                            _play_mp3_windows(path, self.volume, self._closed, self._interrupt)
+                        continue
+                    except Exception:
+                        if self._error:
+                            self._error("自定义音色合成失败，已切换为系统语音。")
                 if self.engine == "beichen_1978_v2" and self._beichen is not None:
                     try:
                         # Beichen 1978 V2 already includes V2 de-oscillation; never apply secondary titan/radio/reverb FX.
@@ -1999,6 +2089,12 @@ class SpeechQueue:
                     ctypes.oledll.ole32.CoUninitialize()
                 except Exception:
                     pass
+
+    def clear_queue(self):
+        with self._lock:
+            self._items.clear()
+            self._interrupt.set()
+            self._cond.notify_all()
 
     def close(self):
         with self._lock:

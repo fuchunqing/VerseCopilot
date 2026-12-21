@@ -299,12 +299,12 @@ class AlertTests(unittest.TestCase):
             "warnings": ["PROX_CRITICAL"],
         }, now=2)
         self.assertIn("严重碰撞预警，注意规避！", msgs)
-        # Gear down slow controlled landing (<25 m/s & descent slower than -10 m/s) -> suppress PROX spam!
+        # In a gentle descent, an actual critical warning still takes priority.
         self.assertEqual(alerts.evaluate({
             "is_landed": False, "landing_gear_down": True, "altitude_m": 8,
             "speed_mps": 8.0, "vertical_speed_mps": -3.5,
             "warnings": ["PROX", "PROX_CRITICAL"],
-        }, now=12), [])
+        }, now=12), ["严重碰撞预警，注意规避！"])
         # Gear down but dangerously fast descent (-13 m/s) -> PROX_CRITICAL still warns!
         msgs_fast = alerts.evaluate({
             "is_landed": False, "landing_gear_down": True, "altitude_m": 15,
@@ -312,6 +312,42 @@ class AlertTests(unittest.TestCase):
             "warnings": ["PROX_CRITICAL"],
         }, now=22)
         self.assertIn("严重碰撞预警，注意规避！", msgs_fast)
+
+    def test_final_approach_prox_keeps_indicator_and_escalates(self):
+        alerts = FastAlerts({"cooldown_seconds": 8})
+        st = dict(is_landed=False, landing_gear_down=True, altitude_m=20,
+                  speed_mps=8, vertical_speed_mps=-3.5, warnings=["PROX"])
+        self.assertIn("碰撞预警，注意规避！", alerts.evaluate(st, now=0))
+        self.assertEqual(alerts.evaluate(st, now=9), [])
+        self.assertIn("PROX", alerts.warnings)
+        critical = dict(st, warnings=["PROX", "PROX_CRITICAL"])
+        for t in (10, 19):
+            self.assertEqual(alerts.evaluate(critical, now=t), ["严重碰撞预警，注意规避！"])
+        alerts.evaluate(dict(st, warnings=[]), now=20)
+        self.assertIn("碰撞预警，注意规避！", alerts.evaluate(st, now=21))
+
+    def test_prox_resumes_outside_measured_final(self):
+        st = dict(is_landed=False, landing_gear_down=True, altitude_m=15,
+                  speed_mps=8, vertical_speed_mps=-3.5, warnings=["PROX"])
+        for change in (dict(altitude_m=20.01), dict(altitude_m=150), dict(altitude_m=0),
+                       dict(altitude_m=None), dict(speed_mps=None), dict(vertical_speed_mps=None),
+                       dict(altitude_m=17, vertical_speed_mps=None), dict(speed_mps=float("nan")),
+                       dict(vertical_speed_mps=0), dict(vertical_speed_mps=-10),
+                       dict(speed_mps=25), dict(landing_gear_down=False),
+                       dict(is_landed=None), dict(impact_risk="caution"), dict(impact_risk="pull_up")):
+            with self.subTest(change=change):
+                alerts = FastAlerts({"cooldown_seconds": 8})
+                alerts.evaluate(st, now=0)
+                self.assertEqual(alerts.evaluate(st, now=9), [])
+                self.assertIn("碰撞预警，注意规避！", alerts.evaluate(dict(st, **change), now=10))
+
+    def test_low_gear_down_dive_keeps_gpws_and_critical_prox(self):
+        alerts = FastAlerts({"cooldown_seconds": 8})
+        msgs = alerts.evaluate(dict(is_landed=False, landing_gear_down=True, altitude_m=15,
+            speed_mps=30, vertical_speed_mps=-25, impact_risk="pull_up", tti_seconds=0.6,
+            warnings=["PROX_CRITICAL"]), now=0)
+        self.assertTrue(any("立即拉起" in m for m in msgs))
+        self.assertIn("严重碰撞预警，注意规避！", msgs)
 
     def test_touchdown_and_liftoff_announcements(self):
         alerts = FastAlerts({"cooldown_seconds": 1})
@@ -410,6 +446,11 @@ class AlertTests(unittest.TestCase):
         self.assertEqual(alerts.evaluate({"mode": "live", "is_landed": False, "environment": {"atmo_density": 0.0}}, now=0), [])
         self.assertIn("正在进入星球大气层，空速正在下降。", alerts.evaluate({"mode": "live", "is_landed": False, "environment": {"atmo_density": 0.12}}, now=2))
         self.assertIn("已脱离大气层，进入太空环境。", alerts.evaluate({"mode": "live", "is_landed": False, "environment": {"atmo_density": 0.001}}, now=5))
+        # Space station hangar airshield crossing (abrupt 1.0 <-> 0.0 or station location) uses artificial atmosphere phrasing
+        st_alerts = FastAlerts({"cooldown_seconds": 1})
+        st_alerts.evaluate({"mode": "live", "is_landed": False, "location_name": "Port Tressler", "environment": {"atmo_density": 1.0}}, now=0)
+        self.assertIn("已脱离机库人工大气，进入真空太空。", st_alerts.evaluate({"mode": "live", "is_landed": False, "location_name": "Port Tressler", "environment": {"atmo_density": 0.0}}, now=2))
+        self.assertIn("已进入人工加压环境，注意减速进库。", st_alerts.evaluate({"mode": "live", "is_landed": False, "location_name": "Port Tressler", "environment": {"atmo_density": 1.0}}, now=5))
         # 2. Hydrogen endurance ETA prediction (<3 min remaining)
         alerts.evaluate({"mode": "live", "is_landed": False, "engines_powered": True, "fuel": {"hydrogen_pct": 40.0}}, now=10)
         m_h2 = alerts.evaluate({"mode": "live", "is_landed": False, "engines_powered": True, "fuel": {"hydrogen_pct": 35.0}}, now=16)

@@ -15,7 +15,7 @@
       <div class="mg-brand">
         <div class="mg-hex" aria-hidden="true">VC</div>
         <div>
-          <div class="mg-title">VERSECOPILOT <span class="mg-ver" id="app-version">v0.2.0</span></div>
+          <div class="mg-title">VERSECOPILOT <span class="mg-ver" id="app-version">v0.2.1</span></div>
           <div class="mg-subtitle">STAR CITIZEN 5.0 // MOBIGLAS AI 语音副驾</div>
         </div>
       </div>
@@ -61,8 +61,16 @@
           <span class="nav-code">05</span>
           <span class="nav-label">语音与告警总控</span>
         </button>
-        <button class="mg-nav-btn" data-tab="plugins">
+        <button class="mg-nav-btn" data-tab="autoland">
           <span class="nav-code">06</span>
+          <span class="nav-label">辅助功能</span>
+        </button>
+        <button class="mg-nav-btn" data-tab="lang">
+          <span class="nav-code">07</span>
+          <span class="nav-label">语言与模型</span>
+        </button>
+        <button class="mg-nav-btn" data-tab="plugins">
+          <span class="nav-code">08</span>
           <span class="nav-label">插件中心</span>
         </button>
 
@@ -356,7 +364,8 @@
           <div class="mg-card mg-log-card">
             <div class="mg-card-head">
               <h2>实时播报与副驾日志流 // COMMS LOG</h2>
-              <div class="mg-card-actions">
+              <div class="mg-card-actions" style="display:flex;gap:6px;">
+                <button class="mg-btn mg-btn-danger mg-btn-sm" id="btn-clear-tts" type="button" title="立即打断当前说话并清空所有待播报队列">清空播报</button>
                 <button class="mg-btn mg-btn-ghost mg-btn-sm" id="btn-test-tts-quick" type="button">测试播报</button>
               </div>
             </div>
@@ -441,12 +450,22 @@
           <div class="mg-grid-2">
             <div class="mg-card">
               <div class="mg-card-head">
-                <h2>DeepSeek 慢通道大脑 // AI BRAIN</h2>
+                <h2>AI 慢通道大脑 // DEEPSEEK / GPT / GEMINI</h2>
                 <span class="mg-tag">OpenAI 兼容</span>
               </div>
 
               <label class="mg-field">
-                <span>DeepSeek API Key（仅存本地 config.json，绝不打印日志）</span>
+                <span>AI 服务商一键预设（支持 DeepSeek / OpenAI GPT / Google Gemini）</span>
+                <select id="cfg-ai-provider" class="mg-select">
+                  <option value="deepseek">DeepSeek（默认推荐 · deepseek-chat）</option>
+                  <option value="openai">OpenAI GPT（gpt-4o-mini / gpt-4.1）</option>
+                  <option value="gemini">Google Gemini（OpenAI 兼容 · gemini-2.5-flash）</option>
+                  <option value="custom">自定义 OpenAI 兼容接口</option>
+                </select>
+              </label>
+
+              <label class="mg-field">
+                <span>API Key（仅存本地 config.json，绝不打印日志）</span>
                 <div class="mg-input-group">
                   <input type="password" id="cfg-ds-key" placeholder="sk-..." autocomplete="off" />
                   <button class="mg-btn-ghost" type="button" data-toggle-pw="cfg-ds-key">显示</button>
@@ -489,9 +508,22 @@
                   <option value="edge_tts|zh-CN-YunyangNeural">云扬 · 儒雅播音男声</option>
                   <option value="edge_tts|zh-CN-YunxiNeural">云希 · 沉稳男声</option>
                   <option value="edge_tts|zh-CN-YunjianNeural">云健 · 指挥官男声</option>
+                  <option value="edge_tts|en-US-AriaNeural">Aria · English Female (US 经典女副驾)</option>
+                  <option value="edge_tts|en-GB-SoniaNeural">Sonia · English Female (UK 空间站 AI)</option>
+                  <option value="edge_tts|en-GB-RyanNeural">Ryan · English Male (UK 贾维斯管家风)</option>
+                  <option value="edge_tts|en-US-GuyNeural">Guy · English Male (US 沉稳指挥官)</option>
+                  <option value="edge_tts|en-AU-NatashaNeural">Natasha · English Female (AU 清脆女声)</option>
                   <option value="sapi5|sapi5">Windows 本地离线（仅断网保底）</option>
                 </select>
               </label>
+
+              <div class="mg-btn-bar" style="margin-top:8px;">
+                <button class="mg-btn mg-btn-ghost mg-btn-sm" id="btn-import-voice" type="button">导入自定义音色包 (.vcvoice.zip / .zip / .exe)</button>
+                <span class="mg-inline-status" id="voice-import-status"></span>
+              </div>
+              <p class="mg-hint" style="margin-top:4px;margin-bottom:8px;">
+                开放音色渠道：符合 <code>.vcvoice.zip</code> / <code>.zip</code> / <code>.exe</code> 规范（标准命令行 <code>--text "{text}" --out "{out}"</code>）的第三方或自制离线音色可直接导入到本地 <code>voices/</code> 目录，导入后即刻在上方音色下拉框中选用。
+              </p>
 
               <label class="mg-field" style="margin-top:10px;">
                 <span>电影舰载 AI 音效滤镜（免费内置，给任意音色铺一层电影音效）</span>
@@ -541,9 +573,25 @@
                   <div class="slider-head"><span>音效音量</span><strong id="lbl-sfx-vol">70%</strong></div>
                   <input type="range" id="cfg-sfx-vol" min="0" max="100" step="5" />
                 </div>
-                <div class="mg-btn-bar" style="margin-top:8px;gap:8px;">
+                <label class="mg-field" style="margin-top:8px;">
+                  <span>RWR 电子告警音色包（战雷战机双风可选，支持 sounds/ 无损替换）</span>
+                  <select id="cfg-rwr-sfx-pack" class="mg-select">
+                    <option value="modern_digital">现代数字 RWR（中系 J-10 / 美系 AN/ALR-69 清脆双音脉冲）</option>
+                    <option value="spo15">经典俄系 SPO-15 桦树（锁定高频长鸣 / 导弹急促连发）</option>
+                  </select>
+                </label>
+                <label class="mg-field" style="margin-top:8px;">
+                  <span>全局告警播报风格（星际副驾默认 / 战机硬核 VWS 可选）</span>
+                  <select id="cfg-rwr-style" class="mg-select">
+                    <option value="sc_copilot">星际舰载副驾版（默认 · 详细沉浸式播报）</option>
+                    <option value="fighter_vws">战机硬核 VWS 极简版（拉起！过载！雷达锁定！敌方导弹！）</option>
+                  </select>
+                </label>
+                <div class="mg-btn-bar" style="margin-top:8px;gap:8px;flex-wrap:wrap;">
                   <button class="mg-btn mg-btn-danger mg-btn-sm" type="button" data-sfx="gpws">试听近地警报</button>
                   <button class="mg-btn mg-btn-primary mg-btn-sm" type="button" data-sfx="touchdown">试听安全着陆</button>
+                  <button class="mg-btn mg-btn-amber mg-btn-sm" type="button" data-sfx="rwr_lock">试听雷达锁定 (RWR)</button>
+                  <button class="mg-btn mg-btn-danger mg-btn-sm" type="button" data-sfx="rwr_missile">试听导弹来袭 (RWR)</button>
                 </div>
               </div>
             </div>
@@ -568,9 +616,17 @@
               </div>
 
               <div class="mg-hotkey-list">
-                <label class="mg-switch" style="margin-bottom:4px;">
-                  <input type="checkbox" id="cfg-ptt-enabled" />
-                  <span>启用全局按键说话（PTT 语音控船，游戏前台可直接按住说话）</span>
+                <label class="mg-hotkey-row">
+                  <span>语音唤醒模式（按需选择，平衡性能）</span>
+                  <select id="cfg-wake-mode" class="mg-select" style="width:230px;">
+                    <option value="ptt">按键唤醒（默认 · 按 V / 侧键，零后台占用）</option>
+                    <option value="wakeword">喊名字唤醒 + 兼容按键（低耗能静音门限）</option>
+                    <option value="off">关闭语音唤醒（最省内存 · 纯自动告警）</option>
+                  </select>
+                </label>
+                <label class="mg-hotkey-row" id="row-wake-words">
+                  <span>自定义唤醒词（逗号分隔，如 北辰, 副驾, Jarvis）</span>
+                  <input type="text" id="cfg-wake-words" class="hotkey-input" style="width:230px;text-align:left;" placeholder="北辰, 副驾, 领航员, Jarvis" />
                 </label>
                 <label class="mg-hotkey-row">
                   <span>按键说话（PTT 触发键，支持 V / F9 / Mouse4 / Mouse5）</span>
@@ -665,6 +721,7 @@
             <div class="mg-btn-bar">
               <button class="mg-btn mg-btn-primary" id="btn-alerts-all-on" type="button">一键全开告警</button>
               <button class="mg-btn mg-btn-danger" id="btn-alerts-all-off" type="button">一键全关告警</button>
+              <button class="mg-btn mg-btn-amber" id="btn-clear-tts-hub" type="button">立即停止并清空播报</button>
             </div>
 
             <div class="mg-voice-tip">
@@ -728,7 +785,175 @@
           </div>
         </section>
 
-        <!-- TAB 6: 插件中心（中转站：一级卡片列表 + 二级插件详情） -->
+        <!-- TAB 6: 辅助功能（内含合规声明 + 辅助降落等子模块） -->
+        <section class="mg-tab" id="tab-autoland">
+          <div class="mg-card">
+            <div class="mg-card-head">
+              <h2>辅助功能 // FLIGHT ASSIST SUITE</h2>
+              <span class="mg-tag">公式计算 · 白名单合规</span>
+            </div>
+            <div class="mg-compliance-box" style="margin-bottom:0;">
+              <strong>合规与安全声明：</strong>本模块所有辅助功能均纯以官方 5.0 遥测数据结合物理公式自主计算，<strong>不读取游戏内存或过量敏感数据，绝不会造成封号</strong>；全部控船动作均以游戏官方白名单接口为参考，仅响应玩家主动指令，严禁任何自动化战斗行为。
+            </div>
+          </div>
+
+          <div class="mg-card" style="margin-top:14px;">
+            <div class="mg-card-head">
+              <h2>辅助降落 // VOICE-INITIATED AUTO-LANDING ASSIST</h2>
+              <span class="status-pill off" id="al-status-pill">待命</span>
+            </div>
+            <p class="mg-hint" style="margin-top:0;margin-bottom:14px;">
+              玩家语音主动发起的非战斗降落辅助：按住 PTT 说出 <code>准备自动降落</code>（或英文 <code>Auto Land</code>），副驾将按速度与高度公式引导您减速切入下滑道；在雷达高度降至设定值（默认 80 米，100~50 米区间）时通过官方白名单自动部署起落架；确认平稳接地后自动关闭引擎，并<strong>保持主电源在线</strong>。随时可说 <code>取消自动降落</code> / <code>复飞</code> 中止。
+            </p>
+
+            <div class="mg-master-toggles">
+              <label class="mg-master-switch">
+                <div>
+                  <span class="mg-master-switch-title">启用语音辅助降落程序</span>
+                  <span class="mg-master-switch-sub">开启后响应「准备自动降落 / Auto Land」指令，全程仅使用非战斗官方白名单接口</span>
+                </div>
+                <input type="checkbox" id="cfg-al-enabled" />
+              </label>
+
+              <label class="mg-master-switch">
+                <div>
+                  <span class="mg-master-switch-title">着陆稳定后自动关闭引擎（保留主电源）</span>
+                  <span class="mg-master-switch-sub">检测到接地且空速低于 2.5 m/s 持续 0.8 秒后自动关闭引擎，绝不切断全舰主电源</span>
+                </div>
+                <input type="checkbox" id="cfg-al-engoff" />
+              </label>
+            </div>
+
+            <div class="mg-slider-item" style="margin-top:14px;">
+              <div class="slider-head">
+                <span>自动放下起落架触发高度（建议 50 ~ 100 米）</span>
+                <strong id="lbl-al-alt">80 m</strong>
+              </div>
+              <input type="range" id="cfg-al-alt" min="50" max="150" step="5" value="80" />
+            </div>
+
+            <div class="mg-btn-bar" style="margin-top:16px;">
+              <button class="mg-btn mg-btn-primary" id="btn-al-start" type="button">手动启动辅助降落</button>
+              <button class="mg-btn mg-btn-danger" id="btn-al-cancel" type="button">取消 / 复飞 (Abort)</button>
+              <span class="mg-inline-status" id="al-action-msg"></span>
+            </div>
+
+            <div class="mg-voice-tip" style="margin-top:14px;">
+              语音口令：<code>准备自动降落</code> / <code>开始自动降落</code> / <code>Auto Land</code> 启动；<code>取消自动降落</code> / <code>复飞</code> / <code>Abort Land</code> 立即交还手动。
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 7: 语言与模型 -->
+        <section class="mg-tab" id="tab-lang">
+          <div class="mg-card">
+            <div class="mg-card-head">
+              <h2>识别语言与开源语音模型 // LANGUAGE &amp; OPEN-SOURCE ASR</h2>
+              <span class="mg-tag">按需下载 · 轻量发行</span>
+            </div>
+            <p class="mg-hint" style="margin-top:0;margin-bottom:14px;">
+              面向全球星际公民玩家：支持中文与英文语音识别切换（法语将在 v0.3 加入）。开源识别模型来自 GitHub <code>Systran/faster-whisper</code>（MIT 协议），不打包在主程序内，您可按需点击右侧 <strong>Download</strong> 下载到本地 <code>models/</code> 目录。
+            </p>
+
+            <div class="mg-form-row">
+              <label class="mg-field">
+                <span>界面显示语言 // UI DISPLAY LANGUAGE</span>
+                <select id="cfg-ui-lang" class="mg-select">
+                  <option value="zh">简体中文（纯中文界面）</option>
+                  <option value="en">English (Pure English UI)</option>
+                </select>
+              </label>
+              <label class="mg-field">
+                <span>语音识别语言 // RECOGNITION LANGUAGE</span>
+                <select id="cfg-rec-lang" class="mg-select">
+                  <option value="zh">中文（简体 / Chinese - Mandarin）</option>
+                  <option value="en">English（英文语音识别）</option>
+                  <option value="fr" disabled>Français（法语 · v0.3.0 规划中）</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="mg-plugin-grid" style="margin-top:14px;">
+              <div class="mg-plugin-card active-plugin">
+                <div class="plugin-card-top">
+                  <span class="plugin-badge">GITHUB // MIT</span>
+                  <span class="status-pill off" id="asr-status-base">检测中</span>
+                </div>
+                <div class="plugin-title">中文 / 多语识别模型 (base)</div>
+                <div class="plugin-desc">
+                  来源：<code>Systran/faster-whisper</code> · 适合中文及中英混合语音指令，约 145 MB，下载后本地离线运行。
+                </div>
+                <div class="plugin-card-foot">
+                  <span class="plugin-meta" id="asr-meta-base">~145 MB</span>
+                  <button class="mg-btn mg-btn-primary mg-btn-sm" type="button" data-dl-asr="base">Download</button>
+                </div>
+              </div>
+
+              <div class="mg-plugin-card active-plugin">
+                <div class="plugin-card-top">
+                  <span class="plugin-badge">GITHUB // MIT</span>
+                  <span class="status-pill off" id="asr-status-tiny-en">检测中</span>
+                </div>
+                <div class="plugin-title">English 极速轻量模型 (tiny.en)</div>
+                <div class="plugin-desc">
+                  来源：<code>Systran/faster-whisper</code> · 仅 ~75 MB，低配电脑与超快响应首选，离线运行。
+                </div>
+                <div class="plugin-card-foot">
+                  <span class="plugin-meta" id="asr-meta-tiny-en">~75 MB</span>
+                  <button class="mg-btn mg-btn-primary mg-btn-sm" type="button" data-dl-asr="tiny.en">Download</button>
+                </div>
+              </div>
+
+              <div class="mg-plugin-card active-plugin">
+                <div class="plugin-card-top">
+                  <span class="plugin-badge">GITHUB // MIT</span>
+                  <span class="status-pill off" id="asr-status-base-en">检测中</span>
+                </div>
+                <div class="plugin-title">English 均衡推荐模型 (base.en)</div>
+                <div class="plugin-desc">
+                  来源：<code>Systran/faster-whisper</code> · 专为英文玩家优化，英文指令识别更快更准，可跳过中文模型单独下载。
+                </div>
+                <div class="plugin-card-foot">
+                  <span class="plugin-meta" id="asr-meta-base-en">~145 MB</span>
+                  <button class="mg-btn mg-btn-primary mg-btn-sm" type="button" data-dl-asr="base.en">Download</button>
+                </div>
+              </div>
+
+              <div class="mg-plugin-card active-plugin">
+                <div class="plugin-card-top">
+                  <span class="plugin-badge">GITHUB // MIT</span>
+                  <span class="status-pill off" id="asr-status-small-en">检测中</span>
+                </div>
+                <div class="plugin-title">English 高精度口音模型 (small.en)</div>
+                <div class="plugin-desc">
+                  来源：<code>Systran/faster-whisper</code> · ~480 MB，适合美/英/澳/欧多口音英文玩家，识别准确率最高。
+                </div>
+                <div class="plugin-card-foot">
+                  <span class="plugin-meta" id="asr-meta-small-en">~480 MB</span>
+                  <button class="mg-btn mg-btn-primary mg-btn-sm" type="button" data-dl-asr="small.en">Download</button>
+                </div>
+              </div>
+
+              <div class="mg-plugin-card slot-plugin">
+                <div class="plugin-card-top">
+                  <span class="plugin-badge">ROADMAP // v0.3</span>
+                  <span class="status-pill off">规划中</span>
+                </div>
+                <div class="plugin-title">Français 法语语音识别包</div>
+                <div class="plugin-desc">
+                  将在 v0.3.0 开放法语语音识别与法语神经网络播报音色，支持一键按需下载。
+                </div>
+                <div class="plugin-card-foot">
+                  <span class="plugin-meta">Coming in v0.3.0</span>
+                  <span class="mg-tag">v0.3</span>
+                </div>
+              </div>
+            </div>
+            <div class="mg-inline-status" id="asr-dl-msg" style="margin-top:12px;display:block;"></div>
+          </div>
+        </section>
+
+        <!-- TAB 8: 插件中心（永远位于主功能栏最后一位：一级卡片列表 + 二级插件详情） -->
         <section class="mg-tab" id="tab-plugins">
           <!-- Level 1: Plugin Hub Grid -->
           <div id="plugin-hub-list">
@@ -794,7 +1019,7 @@
           <div id="plugin-detail-mobile" hidden>
             <div class="plugin-detail-bar">
               <button class="mg-btn mg-btn-ghost mg-btn-sm" id="btn-plugin-back" type="button">← 返回插件中心</button>
-              <span class="plugin-crumb">06 插件中心 / <strong>手机互通 &amp; 星盒 StarBox 桥接</strong></span>
+              <span class="plugin-crumb">08 插件中心 / <strong>手机互通 &amp; 星盒 StarBox 桥接</strong></span>
             </div>
 
             <div class="mg-card">
@@ -823,7 +1048,7 @@
 
             <div class="mg-mobile-readout">
               <div class="mobile-metric">
-                <span class="mobile-metric-label">局域网访问地址 // LAN URLS</span>
+                <span class="mobile-metric-label">① 桥接地址 // BRIDGE ADDRESS</span>
                 <div class="mobile-url-row">
                   <div class="mobile-urls" id="mobile-bridge-urls">未启动或等待局域网地址...</div>
                   <button class="mg-btn mg-btn-ghost mg-btn-sm" id="btn-copy-mobile-url" type="button">复制地址</button>
@@ -831,18 +1056,24 @@
               </div>
 
               <div class="mobile-metric">
-                <span class="mobile-metric-label">6 位配对码 // PAIRING CODE</span>
+                <span class="mobile-metric-label">② 遥测口令 // GAME PASSPHRASE</span>
+                <input id="sb-secret" type="password" readonly autocomplete="off" aria-label="游戏遥测口令">
+                <button class="mg-btn mg-btn-ghost mg-btn-sm" type="button" id="sb-reveal">按住查看口令</button>
+                <small class="sb-hint">与舰桥总览中的游戏口令一致</small>
+              </div>
+              <div class="mobile-metric">
+                <span class="mobile-metric-label">③ 配对码 // PAIRING CODE</span>
                 <div class="mobile-pair-code" id="mobile-bridge-code">------</div>
               </div>
 
               <div class="mobile-metric">
-                <span class="mobile-metric-label">已连接手机 // CLIENTS</span>
+                <span class="mobile-metric-label">已连接会话 // STREAMS</span>
                 <div class="mobile-clients" id="mobile-bridge-clients">0 台</div>
               </div>
             </div>
 
             <p class="mg-hint">
-              手机浏览器直接打开上方地址即可使用 VerseCopilot 手机遥控面板（支持开关全部告警与非战斗控船）；安卓手机也可直接使用星盒 StarBox App 填入此 6 位配对码直连，无需另开 Node.js 桥接窗口。
+              星盒 → 游戏连接：按上方顺序填写三项。配对码为六位数字，请勿填端口。使用同一可信局域网，VPN 需允许本地访问。手机浏览器只填地址和配对码。
             </p>
           </div>
 
@@ -872,6 +1103,8 @@
             <div class="mg-btn-bar">
               <button class="mg-btn mg-btn-primary" id="btn-sb-download" type="button">一键下载 / 更新 StarBox.apk</button>
               <button class="mg-btn mg-btn-ghost" id="btn-sb-check" type="button">检查 GitHub 最新版本</button>
+              <button class="mg-btn mg-btn-ghost" type="button" id="sb-stage-desktop">下载电脑端并比对接口</button>
+              <output id="sb-stage-result" aria-live="polite" style="overflow-wrap:anywhere"></output>
               <span class="mg-inline-status" id="sb-dl-msg"></span>
             </div>
           </div>
@@ -903,5 +1136,6 @@
   </div>
 
   <script src="app.js"></script>
+  <script src="mobile/starbox/desktop.js"></script>
 </body>
 </html>

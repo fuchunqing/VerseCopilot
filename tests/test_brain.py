@@ -43,6 +43,13 @@ class BrainTests(unittest.TestCase):
         self.assertTrue(self.ask("副驾，请帮我打开起落架。")["ok"])
         self.execute.assert_called_once_with(ai.Command("landing_gear_toggle", "landing_gear_down", True))
         self.assertEqual(self.ask("护盾供电拉满")["actions_executed"], ["shields_max"])
+        # Natural conversational landing intent (no need to memorize rigid commands)
+        for natural_start in ("我准备降落了", "马上落地了，帮我盯着点", "I'm about to land"):
+            res_land = self.ask(natural_start)
+            self.assertEqual(res_land["actions_executed"], ["start_auto_landing"])
+        for natural_abort in ("算了不降了", "拉起来不落了", "go around"):
+            res_abort = self.ask(natural_abort)
+            self.assertEqual(res_abort["actions_executed"], ["cancel_auto_landing"])
         request.assert_not_called()
 
     @patch("core.ai_brain._request")
@@ -56,6 +63,13 @@ class BrainTests(unittest.TestCase):
         self.assertIn("hydrogen_pct", body["messages"][0]["content"])
         self.assertNotIn("private-log", str(body))
         self.execute.assert_called_once_with(ai.Command("ship_lights_toggle", "lights_enabled", True))
+
+        # Full-whitelist natural freeform AI intent (e.g. casual phrase not in rigid aliases)
+        self.execute.reset_mock()
+        request.return_value = message(call("reset_balance"))
+        free_res = self.ask("把全船电力重新均分一下吧")
+        self.assertEqual(free_res["actions_executed"], ["reset_balance"])
+        self.execute.assert_called_once_with(ai.Command("reset_balance"))
 
     @patch("core.ai_brain._request")
     def test_model_cannot_authorize_or_widen_command(self, request):

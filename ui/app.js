@@ -75,6 +75,7 @@
     const ctrl = cfg.controls || {};
     const pips = ctrl.power_pips_hotkeys || {};
     const mb = cfg.mobile_bridge || {};
+    const al = cfg.auto_landing || {};
 
     $("cfg-host").value = cfg.telemetry_host || "127.0.0.1";
     $("cfg-port").value = cfg.telemetry_port || 2942;
@@ -110,11 +111,23 @@
     }
     if ($("cfg-urgent-hp")) $("cfg-urgent-hp").checked = th.urgent_health_interrupt !== false;
     if ($("cfg-suit-mode")) $("cfg-suit-mode").value = th.suit_mode || "flight_suit";
+    if ($("cfg-rwr-style")) $("cfg-rwr-style").value = th.rwr_style || "sc_copilot";
     if ($("cfg-qt-drive")) $("cfg-qt-drive").value = th.quantum_drive || "auto";
 
     $("cfg-ds-key").value = cfg.deepseek_api_key || "";
-    $("cfg-ds-url").value = cfg.deepseek_base_url || "https://api.deepseek.com";
+    const dsUrl = cfg.deepseek_base_url || "https://api.deepseek.com";
+    $("cfg-ds-url").value = dsUrl;
     $("cfg-ds-model").value = cfg.deepseek_model || "deepseek-chat";
+    if ($("cfg-ai-provider")) {
+      const u = dsUrl.toLowerCase();
+      $("cfg-ai-provider").value = u.includes("deepseek")
+        ? "deepseek"
+        : u.includes("openai.com")
+          ? "openai"
+          : u.includes("generativelanguage.googleapis.com")
+            ? "gemini"
+            : "custom";
+    }
     $("cfg-offline-fallback").checked = cfg.offline_fallback !== false;
     $("cfg-persona").value = cfg.persona_prompt || "";
 
@@ -122,13 +135,15 @@
     const ttsVoice = tts.voice_name || "zh-CN-XiaoyiNeural";
     const voiceSel = $("cfg-tts-voice");
     if (voiceSel) {
-      const val = ttsEngine === "beichen_1978_v2"
-        ? "beichen_1978_v2|beichen_1978_v2"
-        : ttsEngine === "soft_v2"
-          ? "soft_v2|soft_v2"
-          : ttsEngine === "sapi5"
-            ? "sapi5|sapi5"
-            : `edge_tts|${ttsVoice}`;
+      const val = ttsEngine === "custom_voice"
+        ? `custom_voice|${ttsVoice}`
+        : ttsEngine === "beichen_1978_v2"
+          ? "beichen_1978_v2|beichen_1978_v2"
+          : ttsEngine === "soft_v2"
+            ? "soft_v2|soft_v2"
+            : ttsEngine === "sapi5"
+              ? "sapi5|sapi5"
+              : `edge_tts|${ttsVoice}`;
       voiceSel.value = [...voiceSel.options].some((o) => o.value === val) ? val : "edge_tts|zh-CN-XiaoyiNeural";
     }
     if ($("cfg-tts-fx")) $("cfg-tts-fx").value = tts.voice_fx || "titan_v2";
@@ -138,6 +153,7 @@
     const ttsMuted = Boolean(tts.mute);
     if ($("cfg-sfx-enabled")) $("cfg-sfx-enabled").checked = sfxEnabled;
     if ($("cfg-master-sfx")) $("cfg-master-sfx").checked = sfxEnabled;
+    if ($("cfg-rwr-sfx-pack")) $("cfg-rwr-sfx-pack").value = tts.rwr_sfx_pack || "modern_digital";
     setSlider("cfg-sfx-vol", "lbl-sfx-vol", Math.round((tts.sfx_volume ?? 0.7) * 100), "%");
     $("cfg-tts-mute").checked = ttsMuted;
     if ($("cfg-master-mute")) $("cfg-master-mute").checked = ttsMuted;
@@ -145,8 +161,18 @@
     if ($("cfg-mobile-enabled")) $("cfg-mobile-enabled").checked = mb.enabled !== false;
     if ($("cfg-mobile-port")) $("cfg-mobile-port").value = mb.port || 8787;
 
-    if ($("cfg-ptt-enabled")) $("cfg-ptt-enabled").checked = ctrl.ptt_enabled !== false;
+    if ($("cfg-al-enabled")) $("cfg-al-enabled").checked = al.enabled !== false;
+    if ($("cfg-al-engoff")) $("cfg-al-engoff").checked = al.auto_engine_off !== false;
+    setSlider("cfg-al-alt", "lbl-al-alt", al.gear_deploy_alt_m ?? 80, " m");
+
+    const wakeMode = ctrl.wake_mode || (ctrl.ptt_enabled === false ? "off" : "ptt");
+    if ($("cfg-wake-mode")) $("cfg-wake-mode").value = wakeMode;
+    if ($("cfg-wake-words")) $("cfg-wake-words").value = ctrl.wake_words || "北辰, 副驾, 领航员, Jarvis";
+    if ($("row-wake-words")) $("row-wake-words").style.opacity = wakeMode === "wakeword" ? "1" : "0.55";
     $("cfg-ptt").value = ctrl.ptt_hotkey || "V";
+    if ($("cfg-ui-lang")) $("cfg-ui-lang").value = ctrl.ui_language || "zh";
+    if ($("cfg-rec-lang")) $("cfg-rec-lang").value = ctrl.recognition_language || "zh";
+    applyUiLanguage(ctrl.ui_language || "zh");
     if ($("cfg-whisper-model")) $("cfg-whisper-model").value = ctrl.whisper_model || "base";
     if ($("cfg-mic-device")) $("cfg-mic-device").value = ctrl.mic_device != null ? String(ctrl.mic_device) : "";
     $("cfg-pip-wpn").value = pips.weapons_inc || "F5";
@@ -191,6 +217,7 @@
         voice_volume: Number($("cfg-tts-vol").value) / 100.0,
         sfx_enabled: $("cfg-sfx-enabled") ? $("cfg-sfx-enabled").checked : true,
         sfx_volume: $("cfg-sfx-vol") ? Number($("cfg-sfx-vol").value) / 100.0 : 0.7,
+        rwr_sfx_pack: $("cfg-rwr-sfx-pack")?.value || "modern_digital",
         mute: $("cfg-tts-mute").checked,
       },
       alert_thresholds: {
@@ -207,6 +234,7 @@
         slow_refresh_ms: Number($("cfg-slow-ms")?.value || 800),
         urgent_health_interrupt: $("cfg-urgent-hp") ? $("cfg-urgent-hp").checked : true,
         suit_mode: $("cfg-suit-mode")?.value || "flight_suit",
+        rwr_style: $("cfg-rwr-style")?.value || "sc_copilot",
         quantum_drive: $("cfg-qt-drive")?.value || "auto",
         enable_landing_callouts: $("cfg-v-landing") ? $("cfg-v-landing").checked : $("cfg-en-landing").checked,
         enable_braking_alerts: $("cfg-v-braking") ? $("cfg-v-braking").checked : true,
@@ -230,9 +258,20 @@
         enabled: $("cfg-mobile-enabled") ? $("cfg-mobile-enabled").checked : true,
         port: Math.max(1024, Math.min(65535, Number($("cfg-mobile-port")?.value) || 8787)),
       },
+      auto_landing: {
+        ...(currentConfig?.auto_landing || {}),
+        enabled: $("cfg-al-enabled") ? $("cfg-al-enabled").checked : true,
+        gear_deploy_alt_m: Math.max(50, Math.min(150, Number($("cfg-al-alt")?.value) || 80)),
+        auto_engine_off: $("cfg-al-engoff") ? $("cfg-al-engoff").checked : true,
+      },
       controls: {
-        ptt_enabled: $("cfg-ptt-enabled") ? $("cfg-ptt-enabled").checked : true,
+        ...(currentConfig?.controls || {}),
+        wake_mode: $("cfg-wake-mode")?.value || "ptt",
+        wake_words: ($("cfg-wake-words")?.value || "").trim() || "北辰, 副驾, 领航员, Jarvis",
+        ptt_enabled: ($("cfg-wake-mode")?.value || "ptt") !== "off",
         ptt_hotkey: $("cfg-ptt").value.trim() || "V",
+        ui_language: $("cfg-ui-lang")?.value || "zh",
+        recognition_language: $("cfg-rec-lang")?.value || "zh",
         whisper_model: $("cfg-whisper-model")?.value || "base",
         mic_device: $("cfg-mic-device")?.value === "" ? null : Number($("cfg-mic-device")?.value),
         power_pips_hotkeys: {
@@ -286,6 +325,7 @@
       ["cfg-tts-rate", "lbl-tts-rate", ""],
       ["cfg-tts-vol", "lbl-tts-vol", "%"],
       ["cfg-sfx-vol", "lbl-sfx-vol", "%"],
+      ["cfg-al-alt", "lbl-al-alt", " m"],
     ];
 
     sliderPairs.forEach(([id, lblId, suffix]) => {
@@ -325,10 +365,11 @@
       "cfg-v-landing", "cfg-v-braking", "cfg-v-shield", "cfg-v-fuel", "cfg-v-quantum", "cfg-v-warnlights",
       "cfg-v-vitals", "cfg-v-cm", "cfg-v-cabin", "cfg-v-weapon", "cfg-v-contract", "cfg-v-shipstate", "cfg-v-egg", "cfg-v-egg-first", "cfg-v-egg-every", "cfg-v-gearcheck", "cfg-v-gear-first", "cfg-v-gear-every",
       "cfg-master-mute", "cfg-master-sfx", "cfg-mobile-enabled", "cfg-mobile-port",
-      "cfg-urgent-hp", "cfg-suit-mode", "cfg-qt-drive",
+      "cfg-al-enabled", "cfg-al-engoff", "cfg-ui-lang", "cfg-rec-lang",
+      "cfg-urgent-hp", "cfg-suit-mode", "cfg-rwr-style", "cfg-qt-drive",
       "cfg-landing-nodes", "cfg-ds-key", "cfg-ds-url", "cfg-ds-model", "cfg-offline-fallback",
-      "cfg-persona", "cfg-tts-voice", "cfg-tts-fx", "cfg-tts-mute", "cfg-sfx-enabled",
-      "cfg-ptt-enabled", "cfg-ptt", "cfg-whisper-model", "cfg-mic-device",
+      "cfg-persona", "cfg-tts-voice", "cfg-tts-fx", "cfg-tts-mute", "cfg-sfx-enabled", "cfg-rwr-sfx-pack",
+      "cfg-wake-mode", "cfg-wake-words", "cfg-ptt", "cfg-whisper-model", "cfg-mic-device",
       "cfg-pip-wpn", "cfg-pip-thr", "cfg-pip-shd", "cfg-pip-rst",
       "cfg-pip-wpn-max", "cfg-pip-thr-max", "cfg-pip-shd-max",
     ];
@@ -714,6 +755,17 @@
       if (s.mobile_bridge) {
         renderMobileBridge(s.mobile_bridge);
       }
+      const alPill = $("al-status-pill");
+      if (alPill && s.auto_landing) {
+        const st = s.auto_landing.stage || "idle";
+        if (s.auto_landing.active) {
+          alPill.textContent = st === "gear_deployed" ? "起落架已部署 · 等待接地" : "进近引导中";
+          alPill.className = "status-pill ok";
+        } else {
+          alPill.textContent = "待命";
+          alPill.className = "status-pill off";
+        }
+      }
     }
 
     const actionEl = $("action-list");
@@ -761,26 +813,214 @@
     }
 
     if (urlsEl) {
-      const urls = Array.isArray(mb.urls)
-        ? mb.urls.filter(Boolean)
-        : (mb.url ? [mb.url] : []);
-      if (urls.length) {
-        urlsEl.dataset.primaryUrl = urls[0];
-        urlsEl.innerHTML = urls.map((u) => `<div>${escapeHtml(u)}</div>`).join("");
-      } else {
-        urlsEl.dataset.primaryUrl = "";
-        urlsEl.textContent = running ? `http://127.0.0.1:${mb.port || 8787}` : "未启动或等待局域网地址...";
-      }
+      const urls = (Array.isArray(mb.urls) ? mb.urls : [mb.url])
+        .map(u => typeof u === "string" ? u : u?.url)
+        .filter(u => /^http:\/\/(?!127\.|0\.0\.0\.0)\d+(?:\.\d+){3}:\d+\/?$/.test(u))
+        .map(u => u.replace(/\/$/, ""))
+        .sort((a,b) => Number(b.startsWith("http://192.168.")) - Number(a.startsWith("http://192.168.")));
+      const addr = running ? urls[0] || "" : "";
+      urlsEl.dataset.primaryUrl = addr;
+      urlsEl.textContent = addr ? urls.join("\n") : (_uiLang === "en" ? "No LAN address" : "尚无可用局域网地址");
+      $("btn-copy-mobile-url").disabled = !addr;
+    }
+    const secret = $("sb-secret");
+    if (secret) {
+      const value = $("cfg-passphrase").value;
+      if (secret.value !== value) secret.value = value;
+      secret.placeholder = _uiLang === "en" ? "Set in Bridge Overview" : "请先在舰桥总览填写";
     }
 
     if (codeEl) {
       const code = mb.pair_code || mb.pairing_code || mb.code || "";
-      codeEl.textContent = code ? String(code) : "------";
+      codeEl.textContent = running && code ? String(code) : "------";
     }
 
     if (clientsEl) {
       const count = Number(mb.clients ?? mb.client_count ?? mb.connected_clients ?? 0);
       clientsEl.textContent = `${Number.isFinite(count) ? count : 0} 台`;
+    }
+  }
+
+  let _uiLang = "zh";
+
+  const UI_EN_TEXT = {
+    "① 桥接地址 // BRIDGE ADDRESS": "1 · Bridge address",
+    "② 遥测口令 // GAME PASSPHRASE": "2 · Game passphrase",
+    "③ 配对码 // PAIRING CODE": "3 · Pairing code",
+    "已连接会话 // STREAMS": "Active streams",
+    "按住查看口令": "Hold to reveal",
+    "与舰桥总览中的游戏口令一致": "Same as the game passphrase in Bridge Overview",
+    "星盒 → 游戏连接：按上方顺序填写三项。配对码为六位数字，请勿填端口。使用同一可信局域网，VPN 需允许本地访问。手机浏览器只填地址和配对码。": "Enter these three fields in StarBox → Game connection. Use the six-digit code, not the port. Allow LAN access on trusted networks. The browser only needs the address and pairing code.",
+    // Nav & Header
+    "舰桥总览": "Bridge Overview",
+    "播报规则": "Alert Rules",
+    "AI 大脑与音色": "AI Brain & Voice",
+    "控船与按键": "Controls & Keys",
+    "语音与告警总控": "Voice & Alerts",
+    "辅助功能": "Flight Assist",
+    "语言与模型": "Language & Models",
+    "插件中心": "Plugin Hub",
+    "关于与合规": "About & Compliance",
+    "STAR CITIZEN 5.0 // MOBIGLAS AI 语音副驾": "STAR CITIZEN 5.0 // MOBIGLAS AI VOICE CO-PILOT",
+    "配置已同步": "Config Synced",
+    // Card headers
+    "遥测链路 // TELEMETRY LINK": "TELEMETRY LINK",
+    "告警灯与体征 // WARNINGS & VITALS": "WARNINGS & VITALS",
+    "飞行高度与量子导航": "ALTITUDE & QUANTUM NAV",
+    "姿态陀螺仪 // ATTITUDE GYRO": "ATTITUDE GYRO",
+    "四向护盾 // SHIELDS": "4-WAY SHIELDS",
+    "燃料与反制余量": "FUEL & COUNTERMEASURES",
+    "当前追踪任务 // ACTIVE CONTRACT": "ACTIVE CONTRACT",
+    "实时播报与副驾日志流 // COMMS LOG": "COMMS LOG",
+    "快通道播报规则 // FAST ALERT ENGINE": "FAST ALERT ENGINE",
+    "DeepSeek 慢通道大脑 // AI BRAIN": "DEEPSEEK AI BRAIN",
+    "自然中文音色 // VOICE SYNTHESIS": "VOICE SYNTHESIS",
+    "副驾人设提示词 // PERSONA PROMPT": "PERSONA PROMPT",
+    "语音唤醒与电源键位 // PTT & POWER PIPS": "PTT & POWER PIPS",
+    "官方非战斗动作白名单 // TRIGGERABLE ACTIONS": "OFFICIAL NON-COMBAT WHITELIST",
+    "语音与音效总开关 // MASTER VOICE & SFX CONTROL": "MASTER VOICE & SFX CONTROL",
+    "全部分类告警独立开关 // GRANULAR ALERT SWITCHES": "GRANULAR ALERT SWITCHES",
+    "辅助功能 // FLIGHT ASSIST SUITE": "FLIGHT ASSIST SUITE",
+    "辅助降落 // VOICE-INITIATED AUTO-LANDING ASSIST": "VOICE-INITIATED AUTO-LANDING ASSIST",
+    "识别语言与开源语音模型 // LANGUAGE & OPEN-SOURCE ASR": "LANGUAGE & OPEN-SOURCE ASR",
+    "外部插件与中转站 // PLUGIN HUB & BRIDGE RELAY": "PLUGIN HUB & BRIDGE RELAY",
+    "手机端遥控与星盒兼容桥接 // MOBILE MFD & STARBOX BRIDGE": "MOBILE MFD & STARBOX BRIDGE",
+    "星盒 StarBox 安卓客户端 // GITHUB 实时更新与一键下载": "STARBOX ANDROID APK // GITHUB DOWNLOAD",
+    "关于 VERSECOPILOT // ABOUT & COMPLIANCE": "ABOUT VERSECOPILOT & COMPLIANCE",
+    // Buttons & tags
+    "连接实盘 (Live)": "Connect Live",
+    "启动模拟 (Mock)": "Start Mock",
+    "断开": "Disconnect",
+    "热接入后端": "Rebind Backend",
+    "测试播报": "Test TTS",
+    "🎤 按住说话": "🎤 Hold to Talk",
+    "发送指令": "Send",
+    "测试连通": "Test API",
+    "试听当前音色": "Preview Voice",
+    "试听近地警报": "Test GPWS",
+    "试听安全着陆": "Test Touchdown",
+    "一键全开告警": "Enable All Alerts",
+    "一键全关告警": "Disable All Alerts",
+    "手动启动辅助降落": "Start Auto-Landing",
+    "取消 / 复飞 (Abort)": "Cancel / Go Around",
+    "进入配置 →": "Configure →",
+    "← 返回插件中心": "← Back to Plugin Hub",
+    "使用 VerseCopilot 中转（推荐）": "Use VerseCopilot Relay (Recommended)",
+    "退回原版星盒桥接（释放端口）": "Revert to Original StarBox (Release Port)",
+    "复制地址": "Copy URL",
+    "一键下载 / 更新 StarBox.apk": "Download / Update StarBox.apk",
+    "检查 GitHub 最新版本": "Check GitHub Update",
+    "公式计算 · 白名单合规": "Formula-Based · Whitelist Only",
+    "按需下载 · 轻量发行": "On-Demand · Lightweight",
+    "可扩展架构": "Extensible Relay",
+    "本地零延迟": "Zero-Latency Local",
+    "玩家主动触发": "Player-Initiated",
+    "即时生效": "Instant",
+    "仅播报": "Read-Only Alerts",
+    "非官方独立社区开源工具，非商业用途": "Unofficial Independent Community Open-Source Tool · Non-Commercial",
+    // Tab 01 labels
+    "遥测地址": "Telemetry Host",
+    "端口": "Port",
+    "游戏 Passphrase（鉴权口令）": "Game Passphrase",
+    "核心体温": "Body Temp",
+    "饥饿度": "Hunger",
+    "水分": "Thirst",
+    "过载 G 力": "G-Force",
+    "雷达高度 ALT": "RADAR ALT",
+    "空速 SPD": "AIRSPEED SPD",
+    "垂直速度 / 俯冲": "VSI / Dive",
+    "航向 / 海拔 / 加力": "HDG / MSL / Boost",
+    "当前位置 / 辖区": "Location / Jurisdiction",
+    "室外环境": "Outside Env",
+    "瞄准目的地": "QT Destination",
+    "量子状态": "Quantum State",
+    "量子引擎": "Quantum Drive",
+    "系统性能": "Performance",
+    "俯仰轨迹": "Pitch",
+    "实时过载": "Live G",
+    "刹停距离": "Brake Dist",
+    "氢燃料 H2": "Hydrogen H2",
+    "量子燃料 QT": "Quantum QT",
+    "热诱弹 FLARE": "FLARES",
+    "干扰弹 NOISE": "NOISE",
+    // Tab 06 Flight Assist
+    "启用语音辅助降落程序": "Enable Voice-Initiated Auto-Landing Assist",
+    "开启后响应「准备自动降落 / Auto Land」指令，全程仅使用非战斗官方白名单接口": "Responds to 'Auto Land' / '准备自动降落' using official non-combat whitelist actions only.",
+    "着陆稳定后自动关闭引擎（保留主电源）": "Auto-Shutdown Engines on Touchdown (Keep Main Power ON)",
+    "检测到接地且空速低于 2.5 m/s 持续 0.8 秒后自动关闭引擎，绝不切断全舰主电源": "Turns off engines only after settled touchdown (<2.5 m/s for 0.8s); main powerplants remain online.",
+    "自动放下起落架触发高度（建议 50 ~ 100 米）": "Auto-Deploy Landing Gear Altitude (50–100 m recommended)",
+    // Tab 07 Language & Models
+    "界面显示语言 // UI DISPLAY LANGUAGE": "UI DISPLAY LANGUAGE",
+    "语音识别语言 // RECOGNITION LANGUAGE": "VOICE RECOGNITION LANGUAGE",
+    "中文 / 多语识别模型 (base)": "Chinese / Multilingual Model (base)",
+    "English 专用识别模型 (base.en)": "English-Only Model (base.en)",
+    "Français 法语语音识别包": "Français French Pack",
+    // Tab 08 Plugin Hub
+    "导入自定义音色包 (.vcvoice.zip / .zip / .exe)": "Import Custom Voice Pack (.vcvoice.zip / .zip / .exe)",
+    "语音唤醒模式（按需选择，平衡性能）": "Voice Wake Mode (Performance Choice)",
+    "自定义唤醒词（逗号分隔，如 北辰, 副驾, Jarvis）": "Custom Wake Words (comma-separated, e.g. Jarvis, Copilot)",
+    "手机互通 & 星盒 StarBox 桥接": "Mobile MFD & StarBox Bridge",
+    "StarDeck / Stream Deck 硬件面板": "StarDeck / Stream Deck Hardware Panel",
+    "社区自定义插件中转接口": "Community Custom Plugin Relay API",
+  };
+
+  const UI_EN_HTML = {
+    "#tab-controls .mg-compliance-box":
+      "<strong>Compliance Statement:</strong> All ship control actions must be actively initiated by the player via voice. Automated firing, auto-countermeasures, and any combat automation are strictly prohibited.",
+    "#tab-autoland .mg-compliance-box":
+      "<strong>Compliance &amp; Formula Safety Statement:</strong> All features in Flight Assist are computed strictly from official 5.0 telemetry using our own physics formulas. <strong>No game memory reading, no excessive private data access, and zero ban risk.</strong> All ship actions strictly reference the official non-combat whitelist and require active player initiation.",
+    "#tab-autoland .mg-hint":
+      "Player-initiated non-combat landing assist: hold PTT and say <code>Auto Land</code> (or <code>准备自动降落</code>) to enter glide-slope deceleration guidance. Between 100m and 50m radar altitude (default 80m), landing gear deploys automatically via the official whitelist. Once settled on the ground, engines shut down automatically while <strong>keeping main power ON</strong>. Say <code>Abort Land</code> / <code>Go Around</code> anytime to cancel.",
+    "#tab-autoland .mg-voice-tip":
+      "Voice Commands: Say <code>Auto Land</code> / <code>Prepare to Land</code> to start; say <code>Abort Landing</code> / <code>Go Around</code> anytime to return to manual control.",
+    "#tab-lang .mg-hint":
+      "Built for international Star Citizen pilots: switch UI and voice recognition between Chinese and English (French planned for v0.3). Open-source ASR models from GitHub <code>Systran/faster-whisper</code> (MIT) are NOT bundled in the app—click <strong>Download</strong> on demand to install locally into <code>models/</code>.",
+    "#tab-about .mg-about-list":
+      "<li><strong>Project Nature:</strong> VerseCopilot is an independent community open-source AI voice co-pilot for Star Citizen 5.0, unaffiliated with Cloud Imperium Games (CIG), for personal and non-commercial use only.</li>" +
+      "<li><strong>Zero-Intrusion Policy:</strong> Reads telemetry exclusively through the official Star Citizen 5.0 gRPC interface (<code>127.0.0.1:2942</code>) with formula-based local calculations; never reads game memory or modifies game files.</li>" +
+      "<li><strong>Fair-Play Red Line:</strong> Never provides auto-fire, auto-countermeasures, or any automated combat scripts; all non-combat actions strictly follow the official whitelist and player voice initiation.</li>" +
+      "<li><strong>Privacy &amp; Credentials:</strong> Passphrase and API keys stay strictly in local <code>config.json</code> and are never uploaded or logged.</li>" +
+      "<li><strong>Open-Source Credits (MIT):</strong> Thanks to <code>Fuyoo-SC/StarBox</code> (MIT) for MFD visual inspiration &amp; LAN mobile bridge compatibility, and <code>Systran/faster-whisper</code> (MIT) for local offline ASR.</li>",
+  };
+
+  function applyUiLanguage(lang) {
+    _uiLang = String(lang || "zh").toLowerCase().startsWith("en") ? "en" : "zh";
+    document.documentElement.lang = _uiLang === "en" ? "en" : "zh-CN";
+
+    // Swap rich HTML blocks (compliance statements, hints, about list)
+    Object.entries(UI_EN_HTML).forEach(([selector, enHtml]) => {
+      const el = document.querySelector(selector);
+      if (!el) return;
+      if (el.dataset.zhHtml == null) el.dataset.zhHtml = el.innerHTML;
+      el.innerHTML = _uiLang === "en" ? enHtml : el.dataset.zhHtml;
+    });
+
+    // Swap plain text labels, headings, buttons, tags
+    const selectors = [
+      ".nav-label", ".mg-subtitle", ".mg-save-indicator",
+      ".mg-card-head h2", ".mg-tag", ".mg-btn", ".mg-btn-ghost",
+      ".mg-field > span", ".stat-label", ".readout-label",
+      ".qt-row > span", ".gyro-stat > span", ".bar-top > span", ".cm-box > span",
+      ".mg-master-switch-title", ".mg-master-switch-sub", ".slider-head > span",
+      ".plugin-title", ".mobile-metric-label", ".sb-hint", "#plugin-detail-mobile .mg-hint",
+    ];
+    document.querySelectorAll(selectors.join(",")).forEach((el) => {
+      if (el.children.length > 0) return;
+      if (el.dataset.zhText == null) el.dataset.zhText = el.textContent.trim();
+      const zh = el.dataset.zhText;
+      if (_uiLang === "en" && UI_EN_TEXT[zh]) {
+        el.textContent = UI_EN_TEXT[zh];
+      } else if (_uiLang === "zh") {
+        el.textContent = zh;
+      }
+    });
+
+    const copilotInput = $("copilot-input");
+    if (copilotInput) {
+      if (copilotInput.dataset.zhPh == null) copilotInput.dataset.zhPh = copilotInput.placeholder;
+      copilotInput.placeholder = _uiLang === "en"
+        ? "Type or hold PTT to speak (e.g., Auto Land / Landing Gear Down / Status Report)..."
+        : copilotInput.dataset.zhPh;
     }
   }
 
@@ -835,6 +1075,12 @@
     };
     $("btn-test-tts").addEventListener("click", runTtsTest);
     $("btn-test-tts-quick").addEventListener("click", runTtsTest);
+    const runClearSpeech = async () => {
+      const api = getApi();
+      if (api && api.clear_speech) await api.clear_speech();
+    };
+    if ($("btn-clear-tts")) $("btn-clear-tts").addEventListener("click", runClearSpeech);
+    if ($("btn-clear-tts-hub")) $("btn-clear-tts-hub").addEventListener("click", runClearSpeech);
     document.querySelectorAll("[data-sfx]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const api = getApi();
@@ -1016,6 +1262,160 @@
       });
     }
 
+    const btnAlStart = $("btn-al-start");
+    const btnAlCancel = $("btn-al-cancel");
+    const alMsg = $("al-action-msg");
+    if (btnAlStart) {
+      btnAlStart.addEventListener("click", async () => {
+        const api = getApi();
+        if (!api || !api.start_auto_landing) return;
+        const res = await api.start_auto_landing();
+        if (alMsg) {
+          alMsg.textContent = (res && res.message) || "已启动辅助降落";
+          alMsg.className = "mg-inline-status " + (res && res.ok ? "ok" : "err");
+        }
+      });
+    }
+    if (btnAlCancel) {
+      btnAlCancel.addEventListener("click", async () => {
+        const api = getApi();
+        if (!api || !api.cancel_auto_landing) return;
+        const res = await api.cancel_auto_landing();
+        if (alMsg) {
+          alMsg.textContent = (res && res.message) || "已取消辅助降落";
+          alMsg.className = "mg-inline-status " + (res && res.ok ? "ok" : "err");
+        }
+      });
+    }
+
+    async function refreshAsrModels() {
+      const api = getApi();
+      if (!api || !api.get_asr_models_status) return;
+      try {
+        const res = await api.get_asr_models_status();
+        const models = (res && res.models) || {};
+        [
+          ["base", "asr-status-base", "asr-meta-base"],
+          ["tiny.en", "asr-status-tiny-en", "asr-meta-tiny-en"],
+          ["base.en", "asr-status-base-en", "asr-meta-base-en"],
+          ["small.en", "asr-status-small-en", "asr-meta-small-en"],
+        ].forEach(([key, stId, metaId]) => {
+          const info = models[key] || {};
+          const stEl = $(stId);
+          const metaEl = $(metaId);
+          const btn = document.querySelector(`[data-dl-asr="${key}"]`);
+          if (stEl) {
+            stEl.textContent = info.installed ? "已下载" : "未下载";
+            stEl.className = "status-pill " + (info.installed ? "ok" : "off");
+          }
+          if (metaEl) {
+            metaEl.textContent = info.installed ? `本地就绪 (${info.size_mb || "?"} MB)` : (info.size_hint || "~145 MB");
+          }
+          if (btn) {
+            btn.textContent = info.installed ? "重新下载" : "Download";
+          }
+        });
+      } catch (_err) {
+        // ignore
+      }
+    }
+    document.querySelectorAll("[data-dl-asr]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const api = getApi();
+        const modelName = btn.dataset.dlAsr;
+        const msgEl = $("asr-dl-msg");
+        if (!api || !api.download_asr_model || !modelName) return;
+        btn.disabled = true;
+        if (msgEl) {
+          msgEl.textContent = `正在从 GitHub / HuggingFace 下载开源模型 ${modelName} 到本地 models/ 目录，请稍候...`;
+          msgEl.className = "mg-inline-status";
+        }
+        try {
+          const res = await api.download_asr_model(modelName);
+          if (res && res.ok) {
+            if (msgEl) {
+              msgEl.textContent = `✓ 模型 ${modelName} 下载完成 (${res.size_mb || "?"} MB)，已可本地离线识别！`;
+              msgEl.className = "mg-inline-status ok";
+            }
+            await refreshAsrModels();
+          } else if (msgEl) {
+            msgEl.textContent = `✕ ${(res && res.error) || "模型下载失败，请检查网络连接"}`;
+            msgEl.className = "mg-inline-status err";
+          }
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+    document.querySelectorAll('.mg-nav-btn[data-tab="lang"]').forEach((btn) => {
+      btn.addEventListener("click", refreshAsrModels);
+    });
+    const aiProvSel = $("cfg-ai-provider");
+    if (aiProvSel) {
+      const PRESETS = {
+        deepseek: ["https://api.deepseek.com", "deepseek-chat"],
+        openai: ["https://api.openai.com/v1", "gpt-4o-mini"],
+        gemini: ["https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"],
+      };
+      aiProvSel.addEventListener("change", () => {
+        const pair = PRESETS[aiProvSel.value];
+        if (pair) {
+          $("cfg-ds-url").value = pair[0];
+          $("cfg-ds-model").value = pair[1];
+          scheduleSave();
+        }
+      });
+    }
+    const uiLangSel = $("cfg-ui-lang");
+    if (uiLangSel) {
+      uiLangSel.addEventListener("change", () => applyUiLanguage(uiLangSel.value));
+    }
+    const wakeModeSel = $("cfg-wake-mode");
+    if (wakeModeSel) {
+      wakeModeSel.addEventListener("change", () => {
+        if ($("row-wake-words")) $("row-wake-words").style.opacity = wakeModeSel.value === "wakeword" ? "1" : "0.55";
+      });
+    }
+    const btnImportVoice = $("btn-import-voice");
+    if (btnImportVoice) {
+      btnImportVoice.addEventListener("click", async () => {
+        const api = getApi();
+        const stEl = $("voice-import-status");
+        if (!api || !api.import_custom_voice) return;
+        btnImportVoice.disabled = true;
+        if (stEl) {
+          stEl.textContent = "等待选择音色包...";
+          stEl.className = "mg-inline-status";
+        }
+        try {
+          const res = await api.import_custom_voice();
+          if (res && res.ok && res.voice) {
+            const voiceSel = $("cfg-tts-voice");
+            const optVal = `custom_voice|${res.voice.id}`;
+            if (voiceSel && ![...voiceSel.options].some((o) => o.value === optVal)) {
+              voiceSel.prepend(new Option(`自定义音色 · ${res.voice.name}`, optVal));
+            }
+            if (voiceSel) {
+              voiceSel.value = optVal;
+              voiceSel.dispatchEvent(new Event("change"));
+            }
+            scheduleSave();
+            if (stEl) {
+              stEl.textContent = `✓ 已导入并切换至「${res.voice.name}」`;
+              stEl.className = "mg-inline-status ok";
+            }
+          } else if (res && !res.cancelled && stEl) {
+            stEl.textContent = `✕ ${res.error || "导入失败"}`;
+            stEl.className = "mg-inline-status err";
+          } else if (stEl) {
+            stEl.textContent = "";
+          }
+        } finally {
+          btnImportVoice.disabled = false;
+        }
+      });
+    }
+
     const btnVcBridge = $("btn-mode-vc-bridge");
     const btnOrigStarbox = $("btn-mode-orig-starbox");
     const modeMsgEl = $("mobile-mode-msg");
@@ -1024,7 +1424,7 @@
         const mbToggle = $("cfg-mobile-enabled");
         if (mbToggle && !mbToggle.checked) {
           mbToggle.checked = true;
-          await persistConfig();
+          scheduleSave();
         }
         if (modeMsgEl) modeMsgEl.textContent = "已切换为 VerseCopilot 内置中转模式（手机控船与语音联动已开启）";
       });
@@ -1042,12 +1442,22 @@
             if (mbInfo) renderMobileBridge(mbInfo);
           }
         } else {
-          await persistConfig();
+          scheduleSave();
           if (modeMsgEl) modeMsgEl.textContent = "已关闭内置桥接并释放端口，可使用原版星盒桥接。";
         }
       });
     }
 
+    const reveal = $("sb-reveal");
+    const hideSecret = () => { $("sb-secret").type = "password"; };
+    reveal.addEventListener("pointerdown", e => {
+      reveal.setPointerCapture(e.pointerId);
+      $("sb-secret").type = "text";
+    });
+    for (const ev of ["pointerup","pointercancel","lostpointercapture","blur"])
+      reveal.addEventListener(ev,hideSecret);
+    window.addEventListener("blur",hideSecret);
+    document.addEventListener("visibilitychange",hideSecret);
     const copyBtn = $("btn-copy-mobile-url");
     if (copyBtn) {
       copyBtn.addEventListener("click", async () => {
@@ -1111,10 +1521,17 @@
       $("app-version").textContent = `v${meta.version}`;
       $("about-meta").textContent = `版本 v${meta.version} | 配置文件: ${meta.config_path}`;
     }
-    const hasLocalVoice = Boolean(meta?.soft_v2 || meta?.beichen_1978_v2);
+    const customVoices = Array.isArray(meta?.custom_voices) ? meta.custom_voices : [];
+    const hasLocalVoice = Boolean(meta?.soft_v2 || meta?.beichen_1978_v2 || customVoices.length);
     if (hasLocalVoice) {
       const voice = $("cfg-tts-voice");
       const fx = $("cfg-tts-fx");
+      customVoices.forEach((cv) => {
+        const optVal = `custom_voice|${cv.id}`;
+        if (![...voice.options].some((o) => o.value === optVal)) {
+          voice.prepend(new Option(`自定义音色 · ${cv.name}`, optVal));
+        }
+      });
       if (meta?.soft_v2) {
         voice.prepend(new Option("低电音 V2 · 本地舰载男声", "soft_v2|soft_v2"));
       }
@@ -1122,7 +1539,9 @@
         voice.prepend(new Option("北辰 1978 V2 · 独立离线女声（原声去振荡）", "beichen_1978_v2|beichen_1978_v2"));
       }
       const syncEffect = () => {
-        const isStandalone = voice.value === "soft_v2|soft_v2" || voice.value === "beichen_1978_v2|beichen_1978_v2";
+        const isStandalone = voice.value === "soft_v2|soft_v2"
+          || voice.value === "beichen_1978_v2|beichen_1978_v2"
+          || voice.value.startsWith("custom_voice|");
         fx.disabled = isStandalone;
         if (isStandalone) fx.value = "none";
       };

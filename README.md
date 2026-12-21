@@ -1,60 +1,76 @@
 # VerseCopilot
 
-**星际公民 5.0 中文语音播报**　·　Windows x64　·　v0.2.0
+[简体中文](#中文) · [English](#english) · [下载 / Download v0.2.1](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.2.1) · [更新公告 / Release notes](docs/RELEASE_v0.2.1.md) · [MIT](LICENSE)
 
-[下载 Windows 版](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.2.0) · [更新公告](docs/RELEASE_v0.2.0.md) · [English](#english) · [MIT](LICENSE)
+## 中文
 
-高速飞向着陆区时，什么时候该减速？跃迁到目的地后，燃料还够返程吗？VerseCopilot 读取游戏遥测，用中文播报这些信息。
+**星际公民 5.0 语音副驾与手机仪表** · Windows x64 · v0.2.1
 
-**v0.2.0 新增**　手机仪表和星盒兼容桥接、飞船自检与姿态仪。完整版另含北辰 1978 V2 和低电音 V2 两套离线语音。
+VerseCopilot 读取游戏遥测，播报进近高度、刹停距离、航程和返程燃料估算。你可以按住 `V` 提问，也可以关闭语音输入，只听自动告警。
 
-> 免费开源的非官方社区项目，非商业用途，与 Cloud Imperium Games（CIG）无隶属关系。飞行由玩家操作，不提供自动开火、自动投放反制弹药等战斗自动化功能。
+**本版新增**　中文与英文界面即时切换、英文语音指令、玩家启动的辅助降落，以及独立更新的星盒桥接。详见[中文更新公告](docs/RELEASE_v0.2.1.md#中文)。
 
-## 第一次使用
+### 第一次使用
 
-1. 在 [v0.2.0 下载页](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.2.0) 的 **Assets** 中选择精简版 **VerseCopilot-v0.2.0-win64.zip** 或完整版 **VerseCopilot-v0.2.0-win64-Full.zip**。完整解压到可写目录，运行 `VerseCopilot.exe`。
-2. **先试听**　没有启动游戏时，选「启动模拟（Mock）」查看仪表。在「AI 大脑与音色」里试听或更换音色。
-3. **连接游戏**　在游戏的 Settings → Comms 中开启 Telemetry。复制 Passphrase，粘贴到「舰桥总览」，点击「连接实盘（Live）」。默认端口为 `2942`。
-4. **按住说话**　默认按住 `V` 提问，例如“刹停距离是多少？”松开后识别。首次使用 Faster-Whisper 可能需要联网下载识别模型。
+1. 下载 [Windows x64 ZIP](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64.zip)，完整解压到可写目录，运行 `VerseCopilot.exe`。升级前退出旧版并备份设置。
+2. 选择「启动模拟（Mock）」预览仪表和播报。在 **07 语言与模型** 中选择中文或英文，按需下载语音识别模型。
+3. 在游戏 Settings → Comms 开启 Telemetry。将遥测口令粘贴到舰桥总览，点击「连接实盘（Live）」。默认端口为 `2942`。
+4. 默认按住 `V` 说话，松开后识别。可在 **04 控船与按键** 设置唤醒词或关闭语音输入。
+5. 手机仪表请打开 **08 插件中心 → 手机互通与星盒**。桥接地址、配对码、遥测口令分别填写。只在可信局域网使用。
 
-升级时先退出旧版，再解压到新目录。保留原有 `config.json`，按需迁移设置。请勿公开口令、API Key 或使用过的配置文件。
+### 飞行中的提示
 
-## 飞行途中能听到什么
-
-| 场景 | 播报与提示 |
+| 场景 | 提示内容 |
 | --- | --- |
-| 登舰与气闸 | 加压空间切换、维生系统、温差、气压、重力和大气状况，舱内高温提醒 |
-| 巡航与跃迁 | 目标距离、航程时间、预计耗油、返程余量及氢燃料续航 |
-| 进近与着陆 | 提前减速提醒、高度倒数、下降过快、拉起、起飞后下沉、起落架状态和接地提示 |
-| 船员与载具 | 生命体征、过载、护盾、武器组状态和反制弹药库存 |
-| 任务与补给 | 追踪任务、报酬到账、维修、加油和补给完成提示 |
+| 登舰与气闸 | 加压环境、温差、气压、重力和维生系统 |
+| 巡航与跃迁 | 距离、航程时间、预计耗油和返程余量 |
+| 进近与着陆 | 减速、高度倒数、下降过快、拉起、起落架和接地 |
+| 船员与载具 | 生命体征、过载、护盾、武器组和反制弹药库存 |
+| 任务与补给 | 追踪任务、报酬、维修、加油和补给 |
 
-播报基于游戏遥测。燃料、耗时、刹停距离等预测受船型、改装和数据质量影响。紧急告警优先于普通播报。
+**辅助降落**由玩家主动开启。说「开启辅助降落」后，程序可尝试放起落架、接地后关引擎。说「取消降落」可中止。你仍需控制航向、速度和接地，亲自核对飞船姿态与起落架。遥测不能可靠判断俯仰或倒扣。预测值受船型、改装和数据质量影响。
 
-## 音色与数据
+### 音色与隐私
 
-- **公开版**默认使用在线 Edge TTS 晓伊与钛核 V2 滤镜。新文本需联网合成，已缓存的语音可复用。在线合成不可用时尝试 Windows SAPI5。
-- **离线合成**　仅完整版附带北辰和低电音引擎，请保留 Beichen 和 SoftVoice 文件夹。首次合成需要等待。
-- **可选对话**需要自行配置 DeepSeek 或兼容接口。基础播报无需 API Key。使用在线服务时，相关文本会发送给服务商。
-- **玩家指令**可触发支持的游戏动作，部分操作使用系统模拟按键。请先核对按键绑定。
+- 基础播报无需 API Key。在线语音合成和可选 AI 对话会向服务商发送相关文本。离线音色与识别模型需另行获取。
+- 部分指令会模拟按键，请先核对游戏键位。不要分享口令、密钥或使用过的配置文件。
+- 本工具为非官方、非商业社区开源项目，与 Cloud Imperium Games 无隶属关系。不提供自动开火或自动投放反制弹药。
+
+---
 
 ## English
 
-**Chinese voice callouts for Star Citizen 5.0** · Windows x64
+**Voice copilot and mobile dashboard for Star Citizen 5.0** · Windows x64 · v0.2.1
 
-VerseCopilot is a free, open-source, non-commercial community project. It is unofficial and independent of Cloud Imperium Games. You remain in control of the ship. It does not automate combat, firing or countermeasures.
+VerseCopilot reads game telemetry and announces approach altitude, braking distance, travel time and estimated return fuel. Hold `V` to ask a question, or disable voice input and listen to automatic alerts.
 
-**New in v0.2.0** · Mobile dashboard, StarBox bridge, ship checks and attitude display. Full adds two offline Mandarin voices.
+**New in this release**　Switch between Chinese and English, use English voice commands, start landing assistance by voice and check StarBox updates independently. Read the [English release notes](docs/RELEASE_v0.2.1.md#english).
 
-1. Download **VerseCopilot-v0.2.0-win64.zip** or **VerseCopilot-v0.2.0-win64-Full.zip** from [Releases](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.2.0), extract the entire archive and launch `VerseCopilot.exe`.
-2. Try **Mock** for a preview. For **Live**, enable Telemetry under Settings → Comms, then paste the passphrase into the bridge dashboard. The default port is `2942`.
-3. Hold `V` to ask a question and release to submit. Local recognition may download a model on first use. Review key bindings before using pilot commands. Some commands send simulated keystrokes.
+### Quick start
 
-Hear approach warnings, altitude callouts, environmental briefings, shield status and mission updates. Check estimated jump time and return fuel before departure. Estimates depend on telemetry and ship configuration.
+1. Download the [Windows x64 ZIP](https://github.com/fuchunqing/VerseCopilot/releases/download/v0.2.1/VerseCopilot-v0.2.1-win64.zip), extract it to a writable folder and run `VerseCopilot.exe`. Close the previous version and back up your settings before upgrading.
+2. Choose **Mock** to preview the instruments and callouts. Open **07 语言与模型** to switch to English and download a recognition model if needed.
+3. In Star Citizen, enable Telemetry under Settings → Comms. Paste the telemetry passphrase into the dashboard and select **Live**. The default game telemetry port is `2942`.
+4. Hold `V` to speak and release it to submit. In **04 · Ship controls**, you can set a wake word or turn off voice input.
+5. For the mobile dashboard, open **08 · Plugin center** and select StarBox. Enter the bridge address, pairing code and telemetry passphrase in their respective fields. Use a trusted LAN.
 
-The interface and built-in callouts are primarily Chinese. Selecting a different voice does not translate the text. Edge TTS sends text online and caches speech locally. Windows SAPI5 provides a fallback. Optional AI chat requires your own API key. Only Full bundles the two additional offline voices. Keep your keys and configuration private.
+### In-flight callouts
 
-[Detailed release notes](https://github.com/fuchunqing/VerseCopilot/releases/tag/v0.2.0) · [Changelog](CHANGELOG.md)
+| Situation | What you hear |
+| --- | --- |
+| Boarding and airlocks | Pressure changes, temperature, gravity and life support |
+| Cruise and quantum travel | Distance, travel time, estimated fuel use and return reserves |
+| Approach and landing | Deceleration, altitude countdowns, sink rate, pull-up warnings, gear and touchdown |
+| Crew and vehicle | Vitals, G-force, shields, weapon groups and countermeasure inventory |
+| Missions and services | Tracked objectives, payments, repairs, refueling and resupply |
+
+Say **“Auto Land”** to let the assist try to deploy the gear and shut down engines after touchdown. Say **“Abort Landing”** to cancel. You still steer, control speed and fly the touchdown. Check attitude and gear yourself. Telemetry cannot reliably determine pitch or inverted flight. Estimates vary with ship type, loadout and data quality.
+
+### Voices and privacy
+
+- Basic callouts require no API key. Online speech and optional AI chat send relevant text to their providers. Download offline voices and recognition models separately.
+- Some commands simulate keystrokes. Check your key bindings first. Keep credentials and personal configuration files private.
+- This free, open-source community project is unofficial, non-commercial and independent of Cloud Imperium Games. It does not automate firing or countermeasure deployment.
 
 ## 源码与构建 · Development
 
@@ -73,17 +89,11 @@ Close the application before building. The build refreshes the portable ZIP and 
 ```powershell
 py -3 -m unittest discover -s tests
 node --check ui/app.js
-powershell -ExecutionPolicy Bypass -File build\build_exe.ps1 -Version 0.2.0
+powershell -ExecutionPolicy Bypass -File build\build_exe.ps1 -Version 0.2.1
 ```
 
-- `releases/VerseCopilot-v0.2.0-win64.zip` — 对外发布包 · Public build
+- `releases/VerseCopilot-v0.2.1-win64.zip` — 对外发布包 · Public build
 - `personal/` — 自用目录，请勿分享 · Private installation
-
-## 后续计划 · Roadmap
-
-计划探索可配置的语音合成接口和中英文播报包。具体功能与时间尚未确定。
-
-Configurable speech providers and bilingual callout packs are under consideration for a future release.
 
 ## 自愿赞赏 · Support
 
@@ -93,4 +103,4 @@ If the callouts help on your flights, you’re welcome to buy the developer a co
 
 | 微信支付 · WeChat Pay | 支付宝 · Alipay |
 | :---: | :---: |
-| <img src="docs/donate/wechat.png" width="200" alt="微信赞赏二维码"> | <img src="docs/donate/alipay.png" width="200" alt="支付宝赞赏二维码"> |
+| <img src="docs/donate/wechat.png" width="200" alt="微信赞赏二维码 / WeChat Pay"> | <img src="docs/donate/alipay.png" width="200" alt="支付宝赞赏二维码 / Alipay"> |

@@ -11,6 +11,7 @@ import threading
 # A service can offer many more actions. Only exact reviewed identifiers qualify.
 OFFICIAL = {
     # Flight, Landing, ATC & Docking
+    "landing_gear_deploy": ("v_deploy_landing_system", "v_landing_gear_deploy"),
     "landing_gear_toggle": ("v_toggle_landing_system", "v_toggle_landing_gear",
                             "v_landing_gear_toggle", "landing_gear_toggle"),
     "atc_request": ("v_atc_request",),
@@ -84,6 +85,13 @@ OFFICIAL = {
     "salvage_fracture": ("v_salvage_focus_fracture",),
     "salvage_disintegrate": ("v_salvage_focus_disintegrate",),
 }
+# Explicit social gestures offered by the game. No blanket prefix matching.
+for _gesture in ("agree angry atease attention blah bored bow burp cheer chicken clap come cry dance "
+                 "disagree failure flex flirt gasp gloat greet laugh point rude salute sit sleep "
+                 "smell taunt threaten wait wave whistle").split():
+    OFFICIAL["emote_" + _gesture] = ("emote_" + _gesture,)
+OFFICIAL["landing_gear_retract"] = ("v_retract_landing_system",)
+
 PIPS = ("shields_inc", "shields_max", "thrusters_inc", "thrusters_max",
         "reset_balance", "weapons_inc", "weapons_max")
 HOLD_ACTIONS = {
@@ -95,6 +103,7 @@ BLOCKED = re.compile(
     re.I,
 )
 _ACTION_LABELS = {
+    "landing_gear_deploy": "部署起落架",
     "landing_gear_toggle": "起落架",
     "ship_lights_toggle": "外部灯光",
     "vtol_toggle": "垂直起降模式", "vtol_on": "开启垂直起降", "vtol_off": "关闭垂直起降",
@@ -130,6 +139,7 @@ _ACTION_LABELS = {
 }
 
 _LIVE_REPLIES = {
+    "landing_gear_deploy": ("起落架已部署，着陆姿态确认。",),
     "landing_gear_toggle": ("起落架状态已切换，飞行姿态确认。",),
     "ship_lights_toggle": ("外部照明阵列状态已更新。",),
     "vtol_toggle": ("垂直起降推进器已切换。", "矢量喷口姿态已更新。"),
@@ -334,6 +344,7 @@ class ActionController:
         self._lock = threading.Lock()
         self._closed = threading.Event()
         self._official = {}
+        self.mobile_actions = []
         self.list_failed = False
         bindings = config.get("controls", {}).get("power_pips_hotkeys", {})
         self._pips = {name: keys for name in PIPS if (keys := parse_hotkey(bindings.get(name)))}
@@ -351,6 +362,7 @@ class ActionController:
             try:
                 response = stub.ListTriggerableActions(
                     api.ListTriggerableActionsRequest(), metadata=metadata, timeout=1.5)
+                self.mobile_actions = self._mobile_list(response)
                 offered = {a.action_name for a in response.actions
                            if not BLOCKED.search(a.action_name + " " + a.category)}
                 for name, ids in OFFICIAL.items():
@@ -361,6 +373,24 @@ class ActionController:
             except Exception:
                 # A telemetry-only server remains useful. Never guess a trigger.
                 self.list_failed = True
+
+    @staticmethod
+    def _mobile_list(response):
+        return [{"actionName": a.action_name, "category": a.category,
+                 "holdable": bool(getattr(a, "holdable", False))}
+                for a in response.actions if not BLOCKED.search(a.action_name + " " + a.category)]
+
+    def refresh_mobile_actions(self):
+        if self._closed.is_set() or self.dry_run or self._stub is None:
+            return
+        from proto.sc.game.telemetry.v1 import api_pb2 as api
+        response = self._stub.ListTriggerableActions(
+            api.ListTriggerableActionsRequest(), metadata=self._metadata, timeout=1.5)
+        offered = {a.action_name for a in response.actions
+                   if not BLOCKED.search(a.action_name + " " + a.category)}
+        self._official = {name: next(a for a in ids if a in offered)
+                          for name, ids in OFFICIAL.items() if offered.intersection(ids)}
+        self.mobile_actions = self._mobile_list(response)
 
     def close(self):
         self._closed.set()

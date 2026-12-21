@@ -320,6 +320,41 @@ class TestMobileBridge(unittest.TestCase):
         self.assertIn("语音开关", html)
         self.assertIn("控船面板", html)
 
+    def test_starbox_actor_roles(self):
+        from proto.sc.game.telemetry.v1 import api_pb2
+        from core.mobile_bridge import _wire_frame
+        for loc, role in ((1,0), (3,1), (3,2), (2,0), (1,0)):
+            x = api_pb2.TelemetryStreamResponse()
+            x.actor.state.locomotion = loc
+            x.actor.state.crew_role = role
+            if role:
+                x.vehicle.state.flight.SetInParent()
+            frame = _wire_frame(x, {})
+            self.assertEqual(frame["actor"]["state"]["locomotion"].split("STATE_")[1],
+                             ["", "ON_FOOT", "EVA", "SEATED"][loc])
+            self.assertEqual(frame["actor"]["state"]["crewRole"].split("ROLE_")[1],
+                             ["UNSPECIFIED","PILOT","GUNNER"][role])
+            if role:
+                self.assertEqual(frame["vehicle"]["state"]["_flight"], "flight")
+            else:
+                self.assertIsNone(frame["vehicle"])
+
+    def test_starbox_ship_routes(self):
+        from core.mobile_bridge import _ships
+        hdr = {"X-MFD-Token": self.bridge.device_token}
+        for k,v in _ships().items():
+            if v.get("image"):
+                break
+        st, info = _request(self.port,"GET","/api/ship-info?cls="+k,headers=hdr)
+        self.assertEqual((st, info["id"]), (200,k))
+        with mock.patch("core.integrations.starbox.server._ship_image",side_effect=OSError()):
+            self.assertEqual(_request(self.port,"GET","/api/ship-image?cls="+k,headers=hdr)[0],502)
+        self.assertEqual(_request(self.port,"GET","/api/ship-image",headers=hdr)[0],404)
+
+    def test_no_internal_state_on_initial_frame(self):
+        self.state["internal_data"] = "private"
+        self.assertNotIn("internal_data", self.bridge._current_snapshot())
+
     def test_sse_events_and_publish_snapshot(self) -> None:
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=4.0)
         try:

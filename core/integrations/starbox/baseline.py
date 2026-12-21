@@ -1,0 +1,2 @@
+CONTRACT = {'/api/ship-info': 'GET', '/api/session': 'POST', '/api/status': 'GET', '/api/update': 'GET', '/api/trigger': 'POST', '/api/pair': 'POST', '/events': 'GET', '/api/hello': 'GET', '/api/actions': 'GET', '/api/ship-image': 'GET', 'api.proto': 'ce012c8aa8a807908e5396db355498c76713115b61d03bb88895ea354cdcb5c9', 'types.proto': 'c5fd385827583110f97e9752f2f637d6f88cf215df3f691dcc1c9d2593032ef2'}
+SERVER = 'd541b3d462bcd7dcdce1992ce95dd3940621ac6ec15fcd9669a3c1322531a461'

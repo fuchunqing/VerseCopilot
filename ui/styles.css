@@ -1515,3 +1515,14 @@ input[type="range"] {
     grid-template-columns: 1fr;
   }
 }
+
+#plugin-detail-mobile .mg-card:first-of-type .mg-mobile-readout,
+#plugin-detail-mobile .mg-mobile-readout:has(#sb-secret){grid-template-columns:1.5fr 1.2fr 1fr .8fr}
+#plugin-detail-mobile .mobile-metric-label {color:var(--mint);font-size:13px}
+#plugin-detail-mobile .mobile-urls {white-space:pre-line;font-size:14px}
+#plugin-detail-mobile .sb-hint {color:var(--text-dim)}
+#plugin-detail-mobile .mobile-url-row {flex-wrap:wrap}
+#mobile-bridge-urls {flex-basis:100%}
+#sb-reveal {align-self:flex-start;touch-action:none}
+#sb-secret {background:transparent;border:0;color:var(--mint);font:14px var(--font-mono);width:100%;padding:4px 0}
+@media (max-width:1000px){#plugin-detail-mobile .mg-mobile-readout:has(#sb-secret){grid-template-columns:1fr 1fr}}
